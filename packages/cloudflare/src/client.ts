@@ -1,0 +1,229 @@
+import { z } from "zod";
+import { redactSecret } from "./redact.js";
+
+export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
+
+export interface CloudflareAccount {
+  id: string;
+  name: string;
+}
+
+export interface TokenVerification {
+  id: string;
+  status: string;
+  expiresOn?: string;
+}
+
+export interface D1DatabaseInfo {
+  uuid: string;
+  name: string;
+}
+
+export interface R2BucketInfo {
+  name: string;
+}
+
+export interface WorkerScriptInfo {
+  id: string;
+  modifiedOn?: string;
+}
+
+const envelopeSchema = z.object({
+  success: z.boolean(),
+  errors: z.array(z.object({ code: z.number(), message: z.string() })).optional(),
+  result: z.unknown(),
+});
+
+const accountSchema = z.object({ id: z.string(), name: z.string() });
+const d1Schema = z.object({ uuid: z.string(), name: z.string() });
+const bucketSchema = z.object({ name: z.string() });
+const workerSchema = z.object({ id: z.string(), modified_on: z.string().optional() });
+
+export class CloudflareApiError extends Error {
+  readonly status: number;
+  readonly code: number | undefined;
+  readonly details: string;
+
+  constructor(message: string, status: number, code?: number, details = "") {
+    super(message);
+    this.name = "CloudflareApiError";
+    this.status = status;
+    this.code = code;
+    this.details = details;
+  }
+}
+
+export interface CloudflareApiOptions {
+  token: string;
+  fetchImpl?: FetchLike;
+  baseUrl?: string;
+  timeoutMs?: number;
+  userAgent?: string;
+}
+
+function extractArray(result: unknown, key: string): unknown[] | null {
+  if (Array.isArray(result)) return result;
+  if (result && typeof result === "object") {
+    const value = (result as Record<string, unknown>)[key];
+    if (Array.isArray(value)) return value;
+  }
+  return null;
+}
+
+export class CloudflareApi {
+  readonly #token: string;
+  readonly #fetchImpl: FetchLike;
+  readonly #baseUrl: string;
+  readonly #timeoutMs: number;
+  readonly #userAgent: string;
+
+  constructor(options: CloudflareApiOptions) {
+    if (!options.token || options.token.trim().length < 8) {
+      throw new Error("A Cloudflare API token is required.");
+    }
+    this.#token = options.token.trim();
+    this.#fetchImpl = options.fetchImpl ?? fetch;
+    this.#baseUrl = (options.baseUrl ?? "https://api.cloudflare.com").replace(/\/$/, "");
+    this.#timeoutMs = options.timeoutMs ?? 15_000;
+    this.#userAgent = options.userAgent ?? "kinova-cloud-installer/0.1";
+  }
+
+  async request<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.#timeoutMs);
+    let response: Response;
+    try {
+      response = await this.#fetchImpl(`${this.#baseUrl}/client/v4${path}`, {
+        method,
+        headers: {
+          authorization: `Bearer ${this.#token}`,
+          accept: "application/json",
+          "content-type": "application/json",
+          "user-agent": this.#userAgent,
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        signal: controller.signal,
+      });
+    } catch (error) {
+      const aborted = error instanceof Error && error.name === "AbortError";
+      throw new CloudflareApiError(
+        aborted
+          ? `Cloudflare API request timed out after ${this.#timeoutMs} ms.`
+          : "Could not reach the Cloudflare API.",
+        0,
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+
+    let payload: unknown = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+
+    const envelope = envelopeSchema.safeParse(payload);
+    if (!response.ok || (envelope.success && envelope.data.success === false)) {
+      const messages = envelope.success
+        ? (envelope.data.errors ?? []).map((entry) => entry.message).join("; ")
+        : "";
+      const rawMessage = messages || `Cloudflare API returned HTTP ${response.status}.`;
+      throw new CloudflareApiError(
+        redactSecret(rawMessage, this.#token),
+        response.status,
+        envelope.success ? envelope.data.errors?.[0]?.code : undefined,
+        redactSecret(messages, this.#token),
+      );
+    }
+    if (!envelope.success) {
+      throw new CloudflareApiError("Unexpected Cloudflare API response.", response.status);
+    }
+    return envelope.data.result as T;
+  }
+
+  async verifyToken(): Promise<TokenVerification> {
+    const result = await this.request<unknown>("GET", "/user/tokens/verify");
+    const parsed = z
+      .object({ id: z.string().optional(), status: z.string(), expires_on: z.string().optional() })
+      .safeParse(result);
+    if (!parsed.success) {
+      throw new CloudflareApiError("Unexpected token verification response.", 200);
+    }
+    return {
+      id: parsed.data.id ?? "",
+      status: parsed.data.status,
+      ...(parsed.data.expires_on ? { expiresOn: parsed.data.expires_on } : {}),
+    };
+  }
+
+  async listAccounts(): Promise<CloudflareAccount[]> {
+    const result = await this.request<unknown>("GET", "/accounts?per_page=50");
+    const items = extractArray(result, "accounts");
+    const parsed = z.array(accountSchema).safeParse(items);
+    if (!parsed.success) {
+      throw new CloudflareApiError("Unexpected account list response.", 200);
+    }
+    return parsed.data.map((account) => ({ id: account.id, name: account.name }));
+  }
+
+  async listD1Databases(accountId: string): Promise<D1DatabaseInfo[]> {
+    const result = await this.request<unknown>(
+      "GET",
+      `/accounts/${encodeURIComponent(accountId)}/d1/database?per_page=100`,
+    );
+    const parsed = z.array(d1Schema).safeParse(extractArray(result, "databases"));
+    if (!parsed.success) {
+      throw new CloudflareApiError("Unexpected D1 database list response.", 200);
+    }
+    return parsed.data.map((database) => ({ uuid: database.uuid, name: database.name }));
+  }
+
+  async listR2Buckets(accountId: string): Promise<R2BucketInfo[]> {
+    const result = await this.request<unknown>(
+      "GET",
+      `/accounts/${encodeURIComponent(accountId)}/r2/buckets`,
+    );
+    const parsed = z.array(bucketSchema).safeParse(extractArray(result, "buckets"));
+    if (!parsed.success) {
+      throw new CloudflareApiError("Unexpected R2 bucket list response.", 200);
+    }
+    return parsed.data.map((bucket) => ({ name: bucket.name }));
+  }
+
+  async listWorkers(accountId: string): Promise<WorkerScriptInfo[]> {
+    const result = await this.request<unknown>(
+      "GET",
+      `/accounts/${encodeURIComponent(accountId)}/workers/scripts`,
+    );
+    const parsed = z.array(workerSchema).safeParse(extractArray(result, "scripts"));
+    if (!parsed.success) {
+      throw new CloudflareApiError("Unexpected Worker script list response.", 200);
+    }
+    return parsed.data.map((worker) => ({
+      id: worker.id,
+      ...(worker.modified_on ? { modifiedOn: worker.modified_on } : {}),
+    }));
+  }
+
+  async createD1Database(accountId: string, name: string): Promise<D1DatabaseInfo> {
+    const result = await this.request<unknown>(
+      "POST",
+      `/accounts/${encodeURIComponent(accountId)}/d1/database`,
+      { name },
+    );
+    const parsed = d1Schema.safeParse(result);
+    if (!parsed.success) {
+      throw new CloudflareApiError("Unexpected D1 database creation response.", 200);
+    }
+    return { uuid: parsed.data.uuid, name: parsed.data.name };
+  }
+
+  async createR2Bucket(accountId: string, name: string): Promise<void> {
+    await this.request<unknown>(
+      "POST",
+      `/accounts/${encodeURIComponent(accountId)}/r2/buckets`,
+      { name },
+    );
+  }
+}

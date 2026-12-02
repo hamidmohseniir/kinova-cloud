@@ -45,9 +45,11 @@ The long-term goal is a platform that a non-expert administrator can install wit
 
 ## Project status
 
-> **Status: early foundation / active development.**
+> **Status: Phase 1 — deployment engine foundation.**
 >
-> This repository currently contains project scaffolding, documentation, and repository configuration only. The backend, deployment engine, administration dashboard, messaging, media, and encryption features described below are **planned** and **not yet implemented**. See [Current vs. planned capabilities](#current-vs-planned-capabilities) for the exact breakdown.
+> Phase 0 (repository, bilingual documentation, validation, CI) is complete. Phase 1 adds a real npm-workspaces toolchain, a typed deployment manifest with a deterministic planner, a Cloudflare provider foundation, a loopback graphical setup installer, a minimal `core-api` Worker with health endpoints, and a read-only update checker.
+>
+> Not done yet: the real Cloudflare path has **not** been executed against a live account from this development environment; creating administrator accounts, authentication, family membership, messaging, media APIs, E2E encryption, the React administration dashboard, the update executor, and the Android client are planned. See [Current vs. planned capabilities](#current-vs-planned-capabilities) for the exact breakdown.
 
 Nothing in this repository should be treated as production-ready.
 
@@ -65,10 +67,11 @@ Kinova is organized as a monorepo with clear separation between deployment tooli
 
 ```text
 kinova-cloud/
-├── deploy/      # Installation and provisioning tooling (Node.js/TypeScript)
-├── services/    # Backend APIs (Cloudflare Workers)
-├── apps/        # React administration dashboard (Vite + TypeScript)
-├── packages/    # Shared TypeScript packages (types, clients, config)
+├── installer/   # Bootstrap installer: CLI, loopback setup server, React setup UI
+├── services/    # Backend APIs (Cloudflare Workers); currently a health-only core API
+├── packages/    # Shared packages: manifest/planner, Cloudflare provider, update contracts
+├── deploy/      # Deployment manifest consumed by the installer
+├── apps/        # Reserved for the React administration dashboard (planned)
 ├── scripts/     # Repository maintenance and validation scripts
 ├── docs/        # Bilingual project documentation (en/, fa/)
 └── .github/     # Issue templates, PR template, CI workflows
@@ -88,7 +91,9 @@ The intended technology stack:
 | Quality              | Automated tests, validation, continuous integration  |
 | Native client        | Kotlin / native Android (separate future repository) |
 
-For a detailed design discussion, read [docs/en/architecture-overview.md](docs/en/architecture-overview.md).
+Phase 1 uses this stack for the toolchain, the React-based setup interface, and the `core-api` Worker. D1/R2 creation and Wrangler deployment exist as code paths but have not been exercised against a live Cloudflare account from this development environment.
+
+For a detailed design discussion, read [docs/en/architecture-overview.md](docs/en/architecture-overview.md) and [docs/en/deployment-engine.md](docs/en/deployment-engine.md).
 
 > **Note on topology.** The design does **not** assume that every logical service requires its own Worker. Logical modules may share a Worker at first and be separated later when security boundaries, operational complexity, or cost justify it.
 
@@ -151,28 +156,38 @@ None of the Cloudflare prerequisites are required to build or validate this repo
 
 ## Installation
 
-### Current state — no installer yet
+### Local setup installer (Phase 1)
 
-The Kinova installer does **not exist yet**. This phase establishes the repository only.
+A local graphical installer now exists, but it is **not published and not production-ready**. It runs on a trusted machine and serves its UI only on loopback:
 
-The intended long-term workflow is:
+```bash
+npm ci
+npm run build
+npm run kinova -- install
+```
 
-1. Open the Kinova GitHub repository.
-2. Copy the documented Node.js installation command.
-3. Open a terminal on your computer.
-4. Run the command.
-5. The installer checks prerequisites.
-6. You open the setup interface.
-7. You configure Cloudflare credentials securely.
-8. The installer validates the credentials and required permissions.
-9. The installer presents the planned resource changes.
-10. You confirm deployment.
-11. The installer provisions resources, deploys the backend and dashboard, and verifies the deployment.
-12. You receive the management-panel URL and setup status.
+This starts the setup interface at `http://127.0.0.1:4317` and opens it in a browser. Use `--port <number>` to pick another loopback port and `--no-open` to skip opening the browser.
 
-> **Planned — not yet available.** The final installation command is **not implemented or published** in this phase. Earlier phases must not imply that `npx kinova` (or any similar command) works today. When a tested installer exists in a later phase, this section will be updated in the same commit.
+The flow is: environment checks → Cloudflare token entry and validation → administrator form → deployment plan review → explicit confirmation → deployment and health checks → result summary. The Cloudflare token stays in the local server's memory; it is never sent to browser storage, URLs, or logs.
 
-For the full intended workflow, see [docs/en/installation-overview.md](docs/en/installation-overview.md).
+What a deployment does today, when a valid token is provided: it creates the environment's D1 database and private R2 bucket, deploys the `core-api` Worker through Wrangler with a generated config, and runs real health checks. It does **not** create administrator accounts, apply database migrations, deploy the React administration dashboard, or implement authentication, messaging, or media APIs. Stopping the installer removes no Cloudflare resources.
+
+> **Not verified against a live Cloudflare account.** The provider, provisioning, and Wrangler deployment paths are covered by tests with fake responses, but this repository's development environment has not executed them against a real account. Treat a live run as unverified until you have tested it yourself in a disposable account.
+
+### Command-line interface
+
+```bash
+npm run kinova -- --help
+npm run kinova -- doctor
+npm run kinova -- validate
+npm run kinova -- plan [--env development|staging|production] [--json]
+npm run kinova -- status [--json]
+npm run kinova -- update-check
+```
+
+Exit codes are `0` (success), `1` (failed check or operation), and `2` (invalid usage). Tokens are rejected as command-line arguments; for a live plan, export `KINOVA_CLOUDFLARE_API_TOKEN` in the shell.
+
+There is **no published npm package**. `npx kinova` does not work. A future phase may publish the installer; until then, use the commands above from a clone. The full intended workflow is documented in [docs/en/installation-overview.md](docs/en/installation-overview.md), and the current implementation's scope is documented in [docs/en/deployment-engine.md](docs/en/deployment-engine.md).
 
 ## Configuration and secret handling
 
@@ -187,8 +202,6 @@ These are non-negotiable project principles; see the security section of [docs/e
 
 ## Local development
 
-This repository currently has **no application code**, so there is no dev server to start. What you *can* do today:
-
 ```bash
 # 1. Clone the repository
 git clone https://github.com/hamidmohseniir/kinova-cloud.git
@@ -197,22 +210,33 @@ cd kinova-cloud
 # 2. Use the supported Node.js version
 nvm use            # requires nvm; reads .nvmrc
 
-# 3. Run the repository checks (documentation and structure validation)
+# 3. Install workspace dependencies
+npm ci
+
+# 4. Validate documentation and structure
 npm run check
+
+# 5. Type-check, test, and build
+npm run typecheck
+npm test
+npm run build
+
+# 6. Start the local graphical installer (after building the UI)
+npm run kinova -- install
 ```
 
-`npm run check` performs genuine checks that work at this stage: it verifies required files exist and that relative Markdown links resolve. It does not build or deploy anything.
+The repository is a real npm-workspaces monorepo: `packages/manifest` (schema, validation, planner), `packages/cloudflare` (provider, provisioner, Wrangler deployer), `packages/update` (semver, compatibility, GitHub checker), `services/core-api` (health Worker), and `installer` (CLI, loopback server, React setup UI).
 
 ## Testing and validation
 
-The only automation available in this phase is documentation/structure validation:
-
 ```bash
-npm run check        # alias of npm run check:docs
-npm run check:docs   # verify required files + relative Markdown links
+npm run check        # required files + relative Markdown links
+npm run typecheck    # tsc -b across all workspace packages
+npm test             # Vitest: manifest, planner, provider, update checker, server, CLI, UI logic
+npm run build        # compile the installer and build the React setup UI
 ```
 
-The GitHub Actions workflow [`.github/workflows/validate.yml`](.github/workflows/validate.yml) runs the same check on pushes and pull requests. It will be expanded as real code is introduced.
+The GitHub Actions workflow [`.github/workflows/validate.yml`](.github/workflows/validate.yml) runs `npm ci`, the documentation check, type-checking, the test suite, and the build on every push and pull request. Tests use fake Cloudflare responses and never require real credentials.
 
 ## Security warnings and reporting
 
@@ -226,10 +250,15 @@ To report a vulnerability, follow [SECURITY.md](SECURITY.md). Please **do not** 
 | -------------------------------------------- | --------------------- |
 | Project scaffolding and bilingual docs       | **Implemented**       |
 | Repository validation (`npm run check`)      | **Implemented**       |
-| CI workflow for structure/doc validation     | **Implemented**       |
-| Bootstrap installer / deployment engine      | Planned               |
-| Cloudflare credential and resource validation| Planned               |
-| Core API (Workers)                           | Planned               |
+| CI for docs, types, tests, and build         | **Implemented**       |
+| npm workspaces and strict TypeScript toolchain| **Implemented**      |
+| Typed manifest, validation, deterministic planner | **Implemented**  |
+| Cloudflare provider: token/account/permissions/inventory, plan/apply separation | **Implemented, not live-verified** |
+| D1 and private R2 creation; Wrangler Worker deployment | **Implemented code path, not live-verified** |
+| Loopback graphical setup installer           | **Implemented**       |
+| `core-api` Worker (`/health`, `/ready`, `/version`) | **Implemented** |
+| Read-only GitHub Releases update checker     | **Implemented**       |
+| Core API (Workers)                           | Health-only Worker implemented; business API planned |
 | Authentication and family membership         | Planned               |
 | Invitation / link / QR onboarding            | Planned               |
 | Messaging API                                | Planned               |
@@ -238,11 +267,12 @@ To report a vulnerability, follow [SECURITY.md](SECURITY.md). Please **do not** 
 | React administration dashboard               | Planned               |
 | Quota monitoring and scheduled jobs          | Planned               |
 | Database migration management                | Planned               |
-| Health checks, diagnostics, deployment history| Planned              |
+| Health checks, diagnostics, deployment history| Health checks and last-deployment state implemented; broader operations planned |
 | End-to-end encrypted private messaging       | Planned (design first)|
+| Update executor / one-click deployment       | Planned (contracts only) |
 | Native Android client (separate repository)  | Planned, separate repo|
 
-**Not implemented in this phase:** backend, messaging, E2E encryption, deployment engine, and Android client.
+**Not implemented yet:** administrator accounts, authentication, invitations, messaging, media APIs, E2E encryption, the React administration dashboard, database migrations, the update executor, cleanup, and the Android client. Real Cloudflare provisioning has not been exercised against a live account in this development environment.
 
 ## Roadmap
 
@@ -250,9 +280,9 @@ Kinova is built in phases. See the full, maintained plan in [docs/en/development
 
 High-level phases:
 
-1. **Phase 0 — Foundation (this phase):** repository, documentation, structure, CI.
-2. **Phase 1 — Deployment engine:** installer skeleton, credential validation, dry-run planning.
-3. **Phase 2 — Core API and auth:** Workers, D1 schema, membership, invitations.
+1. **Phase 0 — Foundation (done):** repository, documentation, structure, CI.
+2. **Phase 1 — Deployment engine (in progress):** workspaces, manifest and planner, Cloudflare provider, loopback graphical installer, `core-api` health Worker, read-only update checker. Live-account verification, administrator provisioning, and cleanup remain.
+3. **Phase 2 — Core API and auth:** business endpoints, D1 schema and migrations, membership, invitations.
 4. **Phase 3 — Dashboard:** React admin UI for setup and management.
 5. **Phase 4 — Messaging and media:** private messaging design, R2 media policies.
 6. **Phase 5 — Operations:** quotas, scheduled jobs, diagnostics, recovery.

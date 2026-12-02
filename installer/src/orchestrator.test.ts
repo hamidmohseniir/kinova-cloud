@@ -1,0 +1,190 @@
+import { describe, expect, it } from "vitest";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import type { DiagnosticsReport, Inventory, Provisioner } from "@kinova/cloudflare";
+import type { Manifest } from "@kinova/manifest";
+import { SetupOrchestrator, type ProviderFacade } from "./orchestrator.js";
+import { FileStateStore } from "./state.js";
+
+const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
+const manifestPath = join(repoRoot, "deploy", "manifest.json");
+
+function fakeDiagnostics(): DiagnosticsReport {
+  return {
+    tokenValid: true,
+    tokenStatus: "active",
+    accounts: [
+      {
+        account: { id: "account-1", name: "Test Account" },
+        permissions: [{ scope: "D1:Read", ok: true, message: "Access confirmed." }],
+      },
+    ],
+    problems: [],
+  };
+}
+
+class FakeProvider implements ProviderFacade {
+  readonly inventoryCalls: string[] = [];
+
+  async diagnose(): Promise<DiagnosticsReport> {
+    return fakeDiagnostics();
+  }
+
+  async discoverAccount(): Promise<{ id: string; name: string }> {
+    return { id: "account-1", name: "Test Account" };
+  }
+
+  async inventory(accountId: string): Promise<Inventory> {
+    this.inventoryCalls.push(accountId);
+    return { databases: [], buckets: [], workers: [] };
+  }
+}
+
+class FakeProvisioner implements Provisioner {
+  readonly calls: string[] = [];
+
+  async createDatabase(_accountId: string, name: string): Promise<{ uuid: string }> {
+    this.calls.push(`database:${name}`);
+    return { uuid: "uuid-1" };
+  }
+
+  async createBucket(_accountId: string, name: string): Promise<void> {
+    this.calls.push(`bucket:${name}`);
+  }
+
+  async deployWorker(
+    _accountId: string,
+    worker: { id: string; version: string },
+  ): Promise<{ url?: string; version: string }> {
+    this.calls.push(`worker:${worker.id}`);
+    return { url: "https://core-api.example.workers.dev", version: worker.version };
+  }
+}
+
+async function makeOrchestrator(options: {
+  provisioner?: FakeProvisioner;
+  fetchImpl?: typeof fetch;
+} = {}) {
+  const directory = await mkdtemp(join(tmpdir(), "kinova-orchestrator-"));
+  const provider = new FakeProvider();
+  const provisioner = options.provisioner ?? new FakeProvisioner();
+  const orchestrator = new SetupOrchestrator({
+    repoRoot,
+    manifestPath,
+    installerVersion: "0.1.0",
+    createDiagnostics: () => provider,
+    createBundle: (_token: string, _manifest: Manifest) => ({ provider, provisioner }),
+    fetchImpl:
+      options.fetchImpl ??
+      (async () => new Response(JSON.stringify({ ok: true }), { status: 200 })),
+    stateStore: new FileStateStore(directory),
+  });
+  return { orchestrator, provider, provisioner, directory };
+}
+
+describe("SetupOrchestrator", () => {
+  it("validates the checked-in manifest and plans without a token using empty observed state", async () => {
+    const { orchestrator } = await makeOrchestrator();
+    const result = await orchestrator.plan("development");
+    expect(result.validation.ok).toBe(true);
+    expect(result.plan).not.toBeNull();
+    expect(result.plan?.observedSource).toBe("empty");
+    expect(result.plan?.actions.map((action) => action.id)).toContain("core-api");
+  });
+
+  it("uses live inventory after the token is validated", async () => {
+    const { orchestrator, provider } = await makeOrchestrator();
+    const report = await orchestrator.validateCloudflare("cf_test_token_123456");
+    expect(report.tokenValid).toBe(true);
+    const result = await orchestrator.plan("development");
+    expect(result.plan?.observedSource).toBe("cloudflare");
+    expect(provider.inventoryCalls).toEqual(["account-1"]);
+  });
+
+  it("refuses to deploy without explicit confirmation", async () => {
+    const { orchestrator } = await makeOrchestrator();
+    await orchestrator.validateCloudflare("cf_test_token_123456");
+    const outcome = await orchestrator.deploy("development", {
+      confirmation: "yes",
+      confirmDestructive: false,
+    });
+    expect(outcome.ok).toBe(false);
+    expect(outcome.failure?.code).toBe("confirmation-required");
+  });
+
+  it("requires a validated token before deploying", async () => {
+    const { orchestrator } = await makeOrchestrator();
+    const outcome = await orchestrator.deploy("development", {
+      confirmation: "DEPLOY",
+      confirmDestructive: false,
+    });
+    expect(outcome.ok).toBe(false);
+    expect(outcome.failure?.code).toBe("token-required");
+  });
+
+  it("applies the plan, runs real health checks, and records the deployment", async () => {
+    const { orchestrator, provisioner } = await makeOrchestrator();
+    await orchestrator.validateCloudflare("cf_test_token_123456");
+    const outcome = await orchestrator.deploy("development", {
+      confirmation: "DEPLOY",
+      confirmDestructive: false,
+    });
+
+    expect(outcome.ok).toBe(true);
+    expect(outcome.status).toBe("deployed");
+    expect(outcome.workerUrl).toBe("https://core-api.example.workers.dev");
+    expect(outcome.health).toHaveLength(2);
+    expect(outcome.health.every((check) => check.ok)).toBe(true);
+    expect(provisioner.calls).toEqual([
+      "database:kinova-core-dev",
+      "bucket:kinova-media-dev",
+      "worker:core-api",
+    ]);
+
+    const record = await orchestrator.lastDeployment();
+    expect(record?.environment).toBe("development");
+    expect(record?.status).toBe("deployed");
+    expect(record?.workerUrl).toBe("https://core-api.example.workers.dev");
+  });
+
+  it("reports degraded when a health check fails", async () => {
+    const fetchImpl = (async (input: string | URL | Request) => {
+      const url = String(input);
+      const status = url.endsWith("/ready") ? 503 : 200;
+      return new Response("{}", { status });
+    }) as typeof fetch;
+    const { orchestrator } = await makeOrchestrator({ fetchImpl });
+    await orchestrator.validateCloudflare("cf_test_token_123456");
+    const outcome = await orchestrator.deploy("development", {
+      confirmation: "DEPLOY",
+      confirmDestructive: false,
+    });
+    expect(outcome.status).toBe("degraded");
+    expect(outcome.ok).toBe(false);
+    expect(outcome.health.find((check) => check.path === "/ready")?.ok).toBe(false);
+  });
+
+  it("checks GitHub releases with an injected fetch and installed version", async () => {
+    const fetchImpl = (async () =>
+      new Response(
+        JSON.stringify([
+          {
+            tag_name: "v0.2.0",
+            draft: false,
+            prerelease: false,
+            html_url: "https://example.test/releases/v0.2.0",
+            body: "Notes",
+            published_at: "2026-11-01T00:00:00Z",
+          },
+        ]),
+        { status: 200 },
+      )) as typeof fetch;
+    const { orchestrator } = await makeOrchestrator({ fetchImpl });
+    const result = await orchestrator.updateCheck("0.1.0");
+    expect(result.ok).toBe(true);
+    expect(result.latest?.version).toBe("0.2.0");
+    expect(result.compatibility.status).toBe("update-available");
+  });
+});

@@ -1,0 +1,33 @@
+{
+  "name": "@kinova/installer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Kinova graphical bootstrap installer, deployment engine, and local setup API.",
+  "bin": {
+    "kinova": "./bin/kinova.mjs"
+  },
+  "files": ["bin", "dist", "ui/dist"],
+  "scripts": {
+    "build": "npm run build:server && npm run build:ui",
+    "build:server": "tsc -b",
+    "build:ui": "tsc --noEmit -p ui && vite build --config ui/vite.config.ts",
+    "dev:ui": "vite --config ui/vite.config.ts",
+    "start": "node bin/kinova.mjs install"
+  },
+  "dependencies": {
+    "@kinova/cloudflare": "0.1.0",
+    "@kinova/manifest": "0.1.0",
+    "@kinova/update": "0.1.0",
+    "wrangler": "4.170.0",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "8.4.0"
+  }
+}

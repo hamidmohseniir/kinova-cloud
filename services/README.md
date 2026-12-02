@@ -1,16 +1,9 @@
 # `services/` — Backend services
 
-**Status: planned — not implemented yet.**
+**Status: Phase 1 — health-only Worker implemented.**
 
-This directory will contain the Kinova **backend APIs**, intended to run on Cloudflare Workers:
+- `core-api/` — a minimal Cloudflare Worker exposing `GET /health`, `GET /ready`, and `GET /version` with structured, sanitized logging. Readiness checks D1 only when a database binding is configured; an unconfigured or failing database yields a non-ready response, not a false success.
 
-- Core API (membership, invitations, shared data).
-- Authentication and private family membership.
-- Invitation / link / QR device onboarding.
-- Messaging API (gated behind a real end-to-end encryption design).
-- Media API and storage policies (private R2).
-- Administrative API (kept separate from member-facing APIs).
+The business API (membership, invitations, messaging, media, administration) is planned for later phases. Relational data will live in Cloudflare D1; media and objects in private Cloudflare R2 buckets.
 
-Relational data lives in Cloudflare D1; media and objects live in private Cloudflare R2 buckets.
-
-**Topology note:** not every logical module needs its own Worker. Modules may share a Worker initially and be split later when justified. See [docs/en/architecture-overview.md](../docs/en/architecture-overview.md).
+See [docs/en/architecture-overview.md](../docs/en/architecture-overview.md) and [docs/en/deployment-engine.md](../docs/en/deployment-engine.md).

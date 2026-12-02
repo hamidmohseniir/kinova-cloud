@@ -1,18 +1,11 @@
-# `deploy/` — Installation and deployment tooling
+# `deploy/` — Deployment manifest
 
-**Status: planned — not implemented yet.**
+**Status: Phase 1 — implemented.**
 
-This directory will contain the Kinova **bootstrap installer and deployment engine**:
+This directory contains the deployment manifest consumed by the installer:
 
-- Prerequisite checks.
-- Secure Cloudflare credential capture (kept out of the browser and the repository).
-- API token scope validation and account/resource inspection.
-- A dry-run plan of intended resource changes.
-- Provisioning of Workers, D1, and R2, followed by explicit confirmation.
-- Deployment history and verification.
+- `manifest.json` — environments (`development`, `staging`, `production`), Workers, D1 databases, R2 buckets, secret names, health checks, and versions.
 
-Intended stack: Node.js + TypeScript, using Wrangler and supported Cloudflare APIs.
+The installer and planner live in [`installer/`](../installer/README.md) and [`packages/manifest`](../packages/manifest). The manifest is validated at runtime; it never contains secret values or credentials.
 
-**Security:** privileged Cloudflare credentials must stay in this deployment environment and must never reach the browser, the dashboard, or the Android client.
-
-Nothing here is functional yet. The intended workflow is described in [docs/en/installation-overview.md](../docs/en/installation-overview.md).
+See [docs/en/deployment-engine.md](../docs/en/deployment-engine.md).

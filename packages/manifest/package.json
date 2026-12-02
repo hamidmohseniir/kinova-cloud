@@ -1,0 +1,20 @@
+{
+  "name": "@kinova/manifest",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Typed deployment manifest, validation, and deterministic deployment planner.",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "files": ["dist"],
+  "dependencies": {
+    "@kinova/update": "0.1.0",
+    "zod": "4.6.7"
+  }
+}

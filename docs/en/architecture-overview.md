@@ -1,6 +1,6 @@
 # Architecture Overview
 
-> Status: design document for the **planned** Kinova platform. Nothing described here is implemented yet except the repository scaffolding and documentation checks.
+> Status: this is the architecture of the **planned** Kinova platform. Phase 1 implements the deployment engine foundation and a health-only `core-api` Worker; the rest of the design remains planned. See [deployment-engine.md](deployment-engine.md) for exactly what exists.
 
 - [فارسی](../fa/architecture-overview.md)
 
@@ -17,10 +17,11 @@ Kinova must be:
 
 ```text
 kinova-cloud/
-├── deploy/      # Installer, provisioning and deployment engine (Node.js/TypeScript)
-├── services/    # Backend APIs (Cloudflare Workers)
-├── apps/        # React administration dashboard (Vite + TypeScript)
-├── packages/    # Shared TypeScript packages (types, API clients, config)
+├── installer/   # CLI, loopback setup server, React setup UI (Phase 1)
+├── services/    # Backend APIs (Cloudflare Workers); health-only core API today
+├── packages/    # Shared packages: manifest/planner, Cloudflare provider, update contracts
+├── deploy/      # Deployment manifest consumed by the installer
+├── apps/        # Reserved for the React administration dashboard (planned)
 ├── scripts/     # Repository maintenance and validation
 ├── docs/        # Bilingual documentation (en/, fa/)
 └── .github/     # Templates and CI workflows
@@ -60,24 +61,47 @@ These are **logical** modules. They do not each require a separate Worker. Sever
 12. **Health checks, diagnostics, deployment history, recovery.** Observability and safe rollback.
 13. **Native Android client.** Separate repository, consumed by ordinary family members.
 
+### Implementation status
+
+| Module | Phase 1 state |
+| --- | --- |
+| Bootstrap installer and deployment engine | Implemented for D1, private R2, and one Worker; not live-verified |
+| Cloudflare account and resource validation | Implemented: token, account, permission diagnostics, inventory |
+| Core API | Health-only Worker (`/health`, `/ready`, `/version`) |
+| Authentication and private family membership | Not started |
+| Invitation, link, and QR onboarding | Not started |
+| Messaging API | Not started |
+| Media API and storage policies | Not started (private buckets are created) |
+| Administrative API | Not started |
+| React administration dashboard | Not started; the Phase 1 React UI is a local setup interface, not the dashboard |
+| Quota monitoring and scheduled jobs | Not started |
+| Database migration management | Manifest declares migration metadata; no migrations are applied |
+| Health checks, diagnostics, deployment history, recovery | Health checks and last-deployment state implemented; recovery not started |
+| Native Android client | Not started (separate repository) |
+
+The setup interface is not the administration dashboard. The setup UI runs locally, holds the Cloudflare token in local server memory, and disappears when the installer stops. The future dashboard is a deployed application that talks to the backend API and never receives privileged Cloudflare credentials.
+
 ## Deployment topology
 
 ```text
-Administrator machine                 Cloudflare account (family-owned)
-┌─────────────────────┐               ┌───────────────────────────────┐
-│ Installer (Node.js) │ ── deploy ──▶ │ Workers (backend APIs)        │
-│  • credential input │               │ D1 (relational data)          │
-│  • validation       │               │ R2 (private media/objects)    │
-│  • plan / confirm   │               │ Admin dashboard (edge/static) │
-└─────────────────────┘               └───────────────────────────────┘
-        ▲                                          ▲
-        │ manage                                   │ serve
-   Administrator UI (browser)               Family members (future Android client)
+Administrator machine                         Cloudflare account (family-owned)
+┌──────────────────────────────┐               ┌───────────────────────────────┐
+│ Installer CLI (Node.js)      │ ── deploy ──▶ │ Workers (backend APIs)        │
+│ Loopback setup server        │               │ D1 (relational data)          │
+│  • browser setup UI          │               │ R2 (private media/objects)    │
+│  • credential input          │               └───────────────────────────────┘
+│  • validation                │
+│  • plan / explicit confirm   │               Admin dashboard deployed later
+└──────────────────────────────┘               Family members via future client
+        ▲
+        │ loopback only (127.0.0.1)
+   Administrator browser
 ```
 
-- The installer runs on a **trusted machine**, never in the browser.
-- Privileged Cloudflare credentials stay in the deployment environment; they are **never** shipped to the dashboard or the Android client.
-- The dashboard talks to the backend API, not directly to Cloudflare's privileged APIs.
+- The installer runs on a **trusted machine**, never in the browser. The browser only reaches a loopback setup server.
+- Privileged Cloudflare credentials stay in the installer process and are **never** shipped to the dashboard or the Android client.
+- The setup server binds to loopback, validates `Host`/`Origin`, uses an `HttpOnly` session cookie, requires a CSRF header on writes, limits body size, and keeps the token in memory only.
+- The future dashboard talks to the backend API, not directly to Cloudflare's privileged APIs.
 
 ## Security architecture principles (non-negotiable)
 
@@ -96,6 +120,12 @@ Administrator machine                 Cloudflare account (family-owned)
 ## What exists today
 
 - Repository structure and bilingual documentation.
-- A zero-dependency validation script (`npm run check`) and a CI workflow that runs it.
+- npm-workspaces toolchain with strict TypeScript, Zod, Vitest, and Vite.
+- Typed deployment manifest, runtime validation, and a deterministic planner.
+- Cloudflare provider foundation: token verification, account discovery, permission diagnostics, inventory, plan/apply separation, D1/R2 creation, and Wrangler deployment via Node without a shell.
+- Loopback graphical setup server and React setup interface.
+- Minimal `core-api` Worker with `/health`, `/ready`, and `/version`.
+- Read-only GitHub Releases update checker and version/compatibility contracts.
+- A zero-dependency documentation check (`npm run check`) and CI that runs it plus type-checking, tests, and the build.
 
-Everything else in this document is a plan. See the [development roadmap](development-roadmap.md) for sequencing.
+Real Cloudflare provisioning and Worker deployment have not been executed against a live account from this development environment. Everything else in this document is a plan. See the [development roadmap](development-roadmap.md) for sequencing and [deployment-engine.md](deployment-engine.md) for the implemented scope.

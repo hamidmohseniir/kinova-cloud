@@ -1,0 +1,171 @@
+{
+  "schemaVersion": 1,
+  "product": {
+    "name": "kinova",
+    "version": "0.1.0"
+  },
+  "compatibleInstaller": {
+    "min": "0.1.0"
+  },
+  "environments": {
+    "development": {
+      "description": "Local and shared development environment.",
+      "disabled": [],
+      "workers": [
+        {
+          "id": "core-api",
+          "kind": "worker",
+          "version": "0.1.0",
+          "entry": "services/core-api/src/index.ts",
+          "compatibilityDate": "2026-12-01",
+          "dependsOn": [],
+          "bindings": [
+            { "type": "d1", "name": "KINOVA_DB", "database": "core-db" },
+            { "type": "r2", "name": "KINOVA_MEDIA", "bucket": "media" }
+          ],
+          "healthPath": "/health",
+          "readyPath": "/ready"
+        }
+      ],
+      "databases": [
+        {
+          "id": "core-db",
+          "kind": "database",
+          "version": "0.1.0",
+          "databaseName": "kinova-core-dev",
+          "migrationsDir": "services/core-api/migrations",
+          "schemaVersion": 0
+        }
+      ],
+      "buckets": [
+        {
+          "id": "media",
+          "kind": "bucket",
+          "version": "0.1.0",
+          "bucketName": "kinova-media-dev",
+          "access": "private"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "invite-token-secret",
+          "description": "Signing key for scoped invitation tokens (provided at deploy time)."
+        }
+      ],
+      "migrations": {
+        "directory": "services/core-api/migrations",
+        "version": 0
+      },
+      "healthChecks": [
+        { "component": "core-api", "path": "/health", "expectStatus": 200 },
+        { "component": "core-api", "path": "/ready", "expectStatus": 200 }
+      ]
+    },
+    "staging": {
+      "description": "Pre-production environment for verifying releases.",
+      "disabled": [],
+      "workers": [
+        {
+          "id": "core-api",
+          "kind": "worker",
+          "version": "0.1.0",
+          "entry": "services/core-api/src/index.ts",
+          "compatibilityDate": "2026-12-01",
+          "dependsOn": [],
+          "bindings": [
+            { "type": "d1", "name": "KINOVA_DB", "database": "core-db" },
+            { "type": "r2", "name": "KINOVA_MEDIA", "bucket": "media" }
+          ],
+          "healthPath": "/health",
+          "readyPath": "/ready"
+        }
+      ],
+      "databases": [
+        {
+          "id": "core-db",
+          "kind": "database",
+          "version": "0.1.0",
+          "databaseName": "kinova-core-staging",
+          "migrationsDir": "services/core-api/migrations",
+          "schemaVersion": 0
+        }
+      ],
+      "buckets": [
+        {
+          "id": "media",
+          "kind": "bucket",
+          "version": "0.1.0",
+          "bucketName": "kinova-media-staging",
+          "access": "private"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "invite-token-secret",
+          "description": "Signing key for scoped invitation tokens (provided at deploy time)."
+        }
+      ],
+      "migrations": {
+        "directory": "services/core-api/migrations",
+        "version": 0
+      },
+      "healthChecks": [
+        { "component": "core-api", "path": "/health", "expectStatus": 200 },
+        { "component": "core-api", "path": "/ready", "expectStatus": 200 }
+      ]
+    },
+    "production": {
+      "description": "The family's production installation.",
+      "disabled": [],
+      "workers": [
+        {
+          "id": "core-api",
+          "kind": "worker",
+          "version": "0.1.0",
+          "entry": "services/core-api/src/index.ts",
+          "compatibilityDate": "2026-12-01",
+          "dependsOn": [],
+          "bindings": [
+            { "type": "d1", "name": "KINOVA_DB", "database": "core-db" },
+            { "type": "r2", "name": "KINOVA_MEDIA", "bucket": "media" }
+          ],
+          "healthPath": "/health",
+          "readyPath": "/ready"
+        }
+      ],
+      "databases": [
+        {
+          "id": "core-db",
+          "kind": "database",
+          "version": "0.1.0",
+          "databaseName": "kinova-core",
+          "migrationsDir": "services/core-api/migrations",
+          "schemaVersion": 0
+        }
+      ],
+      "buckets": [
+        {
+          "id": "media",
+          "kind": "bucket",
+          "version": "0.1.0",
+          "bucketName": "kinova-media",
+          "access": "private"
+        }
+      ],
+      "secrets": [
+        {
+          "name": "invite-token-secret",
+          "description": "Signing key for scoped invitation tokens (provided at deploy time)."
+        }
+      ],
+      "migrations": {
+        "directory": "services/core-api/migrations",
+        "version": 0
+      },
+      "healthChecks": [
+        { "component": "core-api", "path": "/health", "expectStatus": 200 },
+        { "component": "core-api", "path": "/ready", "expectStatus": 200 }
+      ]
+    }
+  }
+}

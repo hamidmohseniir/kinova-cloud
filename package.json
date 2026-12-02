@@ -1,16 +1,32 @@
 {
   "name": "kinova-cloud",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "description": "Kinova — private family platform: Cloudflare deployment engine, React administration dashboard, and modular backend.",
   "type": "module",
   "license": "MIT",
+  "workspaces": [
+    "packages/*",
+    "services/*",
+    "installer"
+  ],
   "engines": {
     "node": ">=24.0.0",
     "npm": ">=11.0.0"
   },
   "scripts": {
     "check": "npm run check:docs",
-    "check:docs": "node scripts/check-docs.mjs"
+    "check:docs": "node scripts/check-docs.mjs",
+    "typecheck": "tsc -b",
+    "build": "npm run build -w @kinova/installer && npm run typecheck",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "kinova": "node installer/bin/kinova.mjs",
+    "dev:installer": "npm run build && npm run kinova -- install"
+  },
+  "devDependencies": {
+    "@types/node": "24.10.15",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
   }
 }

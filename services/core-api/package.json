@@ -1,0 +1,17 @@
+{
+  "name": "@kinova/core-api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Kinova core API Cloudflare Worker: health, readiness, and version endpoints.",
+  "main": "./src/index.ts",
+  "scripts": {
+    "build": "tsc -b",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261201.1",
+    "wrangler": "4.170.0"
+  }
+}

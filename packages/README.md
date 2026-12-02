@@ -1,12 +1,11 @@
 # `packages/` — Shared packages
 
-**Status: planned — not implemented yet.**
+**Status: Phase 1 — implemented.**
 
-This directory will contain **shared TypeScript packages** used across the platform, for example:
+- `manifest/` — Zod schema, runtime validation, and the deterministic deployment planner.
+- `cloudflare/` — Cloudflare API client, provider diagnostics and inventory, provisioner, plan application, secret redaction, and the Wrangler Worker deployer.
+- `update/` — semver utilities, compatibility evaluation, release metadata contracts, and the read-only GitHub Releases checker.
 
-- Shared type and schema definitions.
-- Generated or hand-written API clients from the OpenAPI contract.
-- Configuration and constant helpers.
-- Validation and utility code shared by `deploy/`, `services/`, and `apps/`.
+These are npm workspace packages consumed by `installer/` and `services/core-api`. Tests run against the TypeScript sources through Vitest aliases.
 
-Keep packages small and focused. As packages are added, introduce npm workspaces at the repository root in the same change.
+See [docs/en/deployment-engine.md](../docs/en/deployment-engine.md).
