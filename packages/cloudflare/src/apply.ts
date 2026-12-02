@@ -104,7 +104,7 @@ export async function applyPlan(
   for (const action of plan.actions) {
     const base = { id: action.id, type: action.type, action: action.action };
 
-    if (action.action === "skip") {
+    if (action.action === "skip" || action.action === "provided") {
       applied.push({ ...base, status: "skipped" });
       continue;
     }

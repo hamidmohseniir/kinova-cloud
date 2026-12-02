@@ -23,7 +23,7 @@ function makePlan(actions: PlanAction[], overrides: Partial<DeploymentPlan> = {}
     environment: "development",
     observedSource: "empty",
     actions,
-    summary: { create: 0, update: 0, reuse: 0, skip: 0, blocked: 0, destructive: 0 },
+    summary: { create: 0, update: 0, reuse: 0, skip: 0, provided: 0, blocked: 0, destructive: 0 },
     blocked: false,
     requiresConfirmation: false,
     ...overrides,
@@ -80,6 +80,19 @@ describe("applyPlan", () => {
     expect(result.ok).toBe(true);
     expect(result.applied.map((entry) => entry.status)).toEqual(["reused", "skipped"]);
     expect(provisioner.createDatabase).not.toHaveBeenCalled();
+    expect(provisioner.createBucket).not.toHaveBeenCalled();
+  });
+
+  it("treats provider-covered actions as skipped without touching the provisioner", async () => {
+    const provisioner = makeProvisioner();
+    const plan = makePlan([
+      planAction({ id: "core-db", type: "database" }),
+      planAction({ id: "media", type: "bucket", action: "provided" }),
+    ]);
+    const result = await applyPlan(plan, provisioner, { accountId: "acc-1" });
+
+    expect(result.ok).toBe(true);
+    expect(result.applied.map((entry) => entry.status)).toEqual(["applied", "skipped"]);
     expect(provisioner.createBucket).not.toHaveBeenCalled();
   });
 

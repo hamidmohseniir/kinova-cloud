@@ -56,7 +56,14 @@ export interface PlanLike {
     reason: string;
     id: string;
   }[];
-  summary: { create: number; update: number; reuse: number; skip: number; blocked: number };
+  summary: {
+    create: number;
+    update: number;
+    reuse: number;
+    skip: number;
+    provided: number;
+    blocked: number;
+  };
 }
 
 const en = {
@@ -405,6 +412,7 @@ const en = {
       update: "update",
       reuse: "reuse",
       skip: "skip",
+      provided: "provided",
       blocked: "blocked",
     } as Record<string, string>,
     observed: {
@@ -420,6 +428,7 @@ const en = {
         `${plan.summary.update} update`,
         `${plan.summary.reuse} reuse`,
         `${plan.summary.skip} skip`,
+        `${plan.summary.provided ?? 0} provided`,
         `${plan.summary.blocked} blocked`,
       ].join(" · "),
     reason: (action: {
@@ -432,6 +441,9 @@ const en = {
       id: string;
     }): string => {
       if (action.action === "skip") return "Component is disabled for this environment.";
+      if (action.action === "provided") {
+        return "Google Drive is the storage provider; this component needs no R2 bucket.";
+      }
       if (action.type === "database") {
         return action.action === "reuse"
           ? "Database already exists; it will be reused."
@@ -916,6 +928,7 @@ const fa: Copy = {
       update: "به‌روزرسانی",
       reuse: "استفاده مجدد",
       skip: "رد",
+      provided: "تأمین‌شده",
       blocked: "مسدود",
     },
     observed: {
@@ -931,10 +944,14 @@ const fa: Copy = {
         `${plan.summary.update} به‌روزرسانی`,
         `${plan.summary.reuse} استفاده مجدد`,
         `${plan.summary.skip} رد`,
+        `${plan.summary.provided ?? 0} تأمین‌شده`,
         `${plan.summary.blocked} مسدود`,
       ].join(" · "),
     reason: (action) => {
       if (action.action === "skip") return "این مؤلفه برای این محیط غیرفعال است.";
+      if (action.action === "provided") {
+        return "ذخیره‌سازی روی Google Drive است؛ این مؤلفه به سبد R2 نیاز ندارد.";
+      }
       if (action.type === "database") {
         return action.action === "reuse"
           ? "پایگاه داده از قبل وجود دارد و دوباره استفاده می‌شود."

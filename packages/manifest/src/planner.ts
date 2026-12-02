@@ -9,7 +9,24 @@ export interface ObservedState {
 }
 
 export type PlanActionType = "worker" | "database" | "bucket";
-export type PlanActionKind = "create" | "update" | "reuse" | "skip" | "blocked";
+export type PlanActionKind =
+  | "create"
+  | "update"
+  | "reuse"
+  | "skip"
+  | "provided"
+  | "blocked";
+
+export type StorageProviderId = "googleDrive" | "r2";
+
+export interface PlanOptions {
+  /**
+   * Selected storage provider. Buckets are R2 resources, so with Google Drive
+   * they are reported as "provided" instead of being provisioned. Defaults to
+   * Google Drive, the product default.
+   */
+  storageProvider?: StorageProviderId;
+}
 
 export interface PlanAction {
   id: string;
@@ -26,6 +43,7 @@ export interface PlanSummary {
   update: number;
   reuse: number;
   skip: number;
+  provided: number;
   blocked: number;
   destructive: number;
 }
@@ -65,9 +83,11 @@ export function planDeployment(
   manifest: Manifest,
   environmentName: EnvironmentName,
   observed: ObservedState,
+  options: PlanOptions = {},
 ): DeploymentPlan {
   const env = manifest.environments[environmentName];
   const disabled = new Set(env.disabled);
+  const storageProvider = options.storageProvider ?? "googleDrive";
   const actions: PlanAction[] = [];
 
   const databaseNames = new Set(observed.databases.map((entry) => entry.name));
@@ -126,6 +146,18 @@ export function planDeployment(
         destructive: false,
         implemented: false,
         reason: "Public bucket access policies are not implemented; Kinova requires private media buckets.",
+      });
+      continue;
+    }
+    if (storageProvider === "googleDrive") {
+      actions.push({
+        id: bucket.id,
+        type: "bucket",
+        resourceName: bucket.bucketName,
+        action: "provided",
+        destructive: false,
+        implemented: true,
+        reason: "Google Drive is the storage provider; no R2 bucket is required for this component.",
       });
       continue;
     }
@@ -193,6 +225,7 @@ export function planDeployment(
     update: 0,
     reuse: 0,
     skip: 0,
+    provided: 0,
     blocked: 0,
     destructive: 0,
   };

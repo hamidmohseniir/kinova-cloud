@@ -12,10 +12,10 @@
 | --- | --- |
 | npm workspaces with strict TypeScript, Zod, Vitest, Vite | Implemented |
 | Typed deployment manifest with three environments | Implemented |
-| Deterministic planner (`create`/`update`/`reuse`/`skip`/`blocked`) | Implemented |
+| Deterministic planner (`create`/`update`/`reuse`/`skip`/`provided`/`blocked`) | Implemented |
 | Cloudflare token validation, account discovery, read inventory | Implemented (real API calls; not exercised against a live account here) |
 | D1 database creation | Implemented code path; **not** run against a live account |
-| R2 bucket creation | Implemented code path; buckets are disabled in the shipped manifest (Google Drive is the default storage) |
+| R2 bucket creation | Implemented code path; with Google Drive selected, buckets are reported as `provided` instead of being created |
 | Worker deployment through Wrangler | Implemented code path; **not** run against a live account |
 | Post-deploy Worker secrets and ordered D1 migrations | Implemented code path; **not** run against a live account |
 | Loopback graphical setup flow with explicit confirmation | Implemented and exercised locally |
@@ -136,7 +136,7 @@ Validation reports issues with `path`, `code`, `severity`, and `message`.
 - Blocked actions make the whole plan non-applicable. For example, a public bucket policy is blocked because Kinova requires private media buckets.
 - Actions that are not implemented are labelled and never executed silently.
 
-The current development plan is two `create` actions (`kinova-core-dev` D1 and the `core-api` Worker) followed by the post-deploy phase: upload the Worker secrets and apply the environment's migrations. The R2 bucket definitions stay in the manifest but are disabled in every environment.
+The current development plan is two `create` actions (`kinova-core-dev` D1 and the `core-api` Worker) plus one `provided` action for `media`, followed by the post-deploy phase: upload the Worker secrets and apply the environment's migrations. Buckets are R2 resources, so when the storage provider is Google Drive the planner reports them as `provided` and never provisions them. Selecting R2 sets the bucket actions back to `create`/`reuse`.
 
 ## Cloudflare scope boundary
 

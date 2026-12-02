@@ -212,10 +212,10 @@ export function formatPlan(plan: DeploymentPlan): string[] {
       `  ${markers.join(" ").padEnd(28)} ${action.type} ${action.id} -> ${action.resourceName}: ${action.reason}`,
     );
   }
-  const { create, update, reuse, skip, blocked, destructive } = plan.summary;
+  const { create, update, reuse, skip, provided, blocked, destructive } = plan.summary;
   lines.push(
     `Summary: ${create} create, ${update} update, ${reuse} reuse, ${skip} skip, ` +
-      `${blocked} blocked, ${destructive} destructive.`,
+      `${provided} provided, ${blocked} blocked, ${destructive} destructive.`,
   );
   if (plan.blocked) lines.push("This plan is blocked and cannot be applied.");
   if (plan.requiresConfirmation) {

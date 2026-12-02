@@ -10,7 +10,7 @@
   "environments": {
     "development": {
       "description": "Local and shared development environment.",
-      "disabled": ["media"],
+      "disabled": [],
       "workers": [
         {
           "id": "core-api",
@@ -62,7 +62,7 @@
     },
     "staging": {
       "description": "Pre-production environment for verifying releases.",
-      "disabled": ["media"],
+      "disabled": [],
       "workers": [
         {
           "id": "core-api",
@@ -114,7 +114,7 @@
     },
     "production": {
       "description": "The family's production installation.",
-      "disabled": ["media"],
+      "disabled": [],
       "workers": [
         {
           "id": "core-api",

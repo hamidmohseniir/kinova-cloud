@@ -58,7 +58,7 @@ export interface PlanAction {
   id: string;
   type: "worker" | "database" | "bucket";
   resourceName: string;
-  action: "create" | "update" | "reuse" | "skip" | "blocked";
+  action: "create" | "update" | "reuse" | "skip" | "provided" | "blocked";
   destructive: boolean;
   implemented: boolean;
   reason: string;
@@ -76,6 +76,7 @@ export interface DeploymentPlan {
     update: number;
     reuse: number;
     skip: number;
+    provided: number;
     blocked: number;
     destructive: number;
   };

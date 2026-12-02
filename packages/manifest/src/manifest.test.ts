@@ -159,8 +159,9 @@ describe("validateManifest", () => {
 describe("planDeployment", () => {
   it("creates missing resources in a deterministic order", () => {
     const input = validateManifest(manifest()).manifest!;
-    const first = planDeployment(input, "development", emptyObservedState());
-    const second = planDeployment(input, "development", emptyObservedState());
+    const options = { storageProvider: "r2" } as const;
+    const first = planDeployment(input, "development", emptyObservedState(), options);
+    const second = planDeployment(input, "development", emptyObservedState(), options);
 
     expect(JSON.stringify(first)).toBe(JSON.stringify(second));
     expect(first.actions.map((a) => a.action)).toEqual(["create", "create", "create"]);
@@ -171,14 +172,30 @@ describe("planDeployment", () => {
 
   it("reuses existing resources and updates existing workers", () => {
     const input = validateManifest(manifest()).manifest!;
-    const plan = planDeployment(input, "development", {
-      databases: [{ name: "kinova-core-dev", uuid: "abc" }],
-      buckets: [{ name: "kinova-media-dev" }],
-      workers: [{ name: "core-api", version: "0.1.0" }],
-      source: "cloudflare",
-    });
+    const plan = planDeployment(
+      input,
+      "development",
+      {
+        databases: [{ name: "kinova-core-dev", uuid: "abc" }],
+        buckets: [{ name: "kinova-media-dev" }],
+        workers: [{ name: "core-api", version: "0.1.0" }],
+        source: "cloudflare",
+      },
+      { storageProvider: "r2" },
+    );
     expect(plan.actions.map((a) => a.action)).toEqual(["reuse", "reuse", "update"]);
     expect(plan.observedSource).toBe("cloudflare");
+  });
+
+  it("marks media as provided by Google Drive instead of provisioning R2", () => {
+    const input = validateManifest(manifest()).manifest!;
+    const plan = planDeployment(input, "development", emptyObservedState());
+    const media = plan.actions.find((a) => a.id === "media");
+    expect(media?.action).toBe("provided");
+    expect(media?.implemented).toBe(true);
+    expect(plan.summary.provided).toBe(1);
+    expect(plan.summary.create).toBe(2);
+    expect(plan.blocked).toBe(false);
   });
 
   it("skips disabled components", () => {

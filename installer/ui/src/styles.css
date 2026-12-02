@@ -766,6 +766,11 @@ th {
   color: var(--muted);
 }
 
+.pill-provided {
+  color: var(--accent);
+  border-color: rgba(94, 230, 176, 0.4);
+}
+
 .pill-blocked,
 .pill-destructive {
   color: var(--bad);

@@ -34,7 +34,7 @@ const plan: PlanLike = {
       reason: "Private bucket will be created.",
     },
   ],
-  summary: { create: 1, update: 1, reuse: 0, skip: 0, blocked: 0 },
+  summary: { create: 1, update: 1, reuse: 0, skip: 0, provided: 0, blocked: 0 },
 };
 
 afterEach(() => {
@@ -71,10 +71,10 @@ describe("language resolution", () => {
 describe("localized plan copy", () => {
   it("summarizes plans in both languages", () => {
     expect(planHeadline(plan, "en")).toBe(
-      "1 create · 1 update · 0 reuse · 0 skip · 0 blocked",
+      "1 create · 1 update · 0 reuse · 0 skip · 0 provided · 0 blocked",
     );
     expect(planHeadline(plan, "fa")).toBe(
-      "1 ایجاد · 1 به‌روزرسانی · 0 استفاده مجدد · 0 رد · 0 مسدود",
+      "1 ایجاد · 1 به‌روزرسانی · 0 استفاده مجدد · 0 رد · 0 تأمین‌شده · 0 مسدود",
     );
   });
 
@@ -86,6 +86,12 @@ describe("localized plan copy", () => {
     expect(persian).toContain("1.4.0");
     expect(persian).not.toContain("Worker will be updated");
     expect(planActionReason(plan.actions[1]!, "fa")).toBe("سبد ذخیره‌سازی خصوصی ساخته می‌شود.");
+  });
+
+  it("explains provider-covered media actions in both languages", () => {
+    const action = { ...plan.actions[1]!, action: "provided" };
+    expect(planActionReason(action, "en")).toContain("Google Drive");
+    expect(planActionReason(action, "fa")).toContain("Google Drive");
   });
 
   it("translates update reasons", () => {

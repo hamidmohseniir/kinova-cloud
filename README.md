@@ -103,7 +103,7 @@ Kinova is designed to run inside the family's **own** Cloudflare account:
 
 - Cloudflare **Workers** host the backend APIs.
 - Cloudflare **D1** stores structured relational data.
-- **Google Drive** stores private family files in a dedicated folder; the Worker is the only client and files are never shared publicly. Cloudflare **R2** remains an optional provider (disabled by default).
+- **Google Drive** stores private family files in a dedicated folder; the Worker is the only client and files are never shared publicly. Cloudflare **R2** remains an optional provider; the media bucket is shown as `provided` while Google Drive is selected and is only provisioned when R2 is chosen.
 - Cloudflare **Wrangler** and supported Cloudflare APIs drive provisioning and deployment.
 - The administration dashboard is deployed as a static/edge application and talks only to the backend, never directly to privileged Cloudflare APIs.
 

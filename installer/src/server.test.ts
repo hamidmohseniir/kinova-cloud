@@ -54,7 +54,7 @@ const planResult: PlanResult = {
     environment: "development",
     observedSource: "empty",
     actions: [],
-    summary: { create: 0, update: 0, reuse: 0, skip: 0, blocked: 0, destructive: 0 },
+    summary: { create: 0, update: 0, reuse: 0, skip: 0, provided: 0, blocked: 0, destructive: 0 },
     blocked: false,
     requiresConfirmation: false,
   },

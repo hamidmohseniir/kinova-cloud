@@ -101,6 +101,7 @@ async function makeOrchestrator(options: {
   provisioner?: FakeProvisioner;
   fetchImpl?: typeof fetch;
   preferredAccountId?: string;
+  storageProvider?: "googleDrive" | "r2";
 } = {}) {
   const directory = await mkdtemp(join(tmpdir(), "kinova-orchestrator-"));
   const provider = new FakeProvider();
@@ -110,6 +111,7 @@ async function makeOrchestrator(options: {
     manifestPath,
     installerVersion: "0.1.0",
     ...(options.preferredAccountId ? { preferredAccountId: options.preferredAccountId } : {}),
+    ...(options.storageProvider ? { storageProvider: options.storageProvider } : {}),
     createDiagnostics: () => provider,
     createBundle: (_credentials: CloudflareCredentials, _manifest: Manifest) => ({ provider, provisioner }),
     fetchImpl:
@@ -128,6 +130,23 @@ describe("SetupOrchestrator", () => {
     expect(result.plan).not.toBeNull();
     expect(result.plan?.observedSource).toBe("empty");
     expect(result.plan?.actions.map((action) => action.id)).toContain("core-api");
+    expect(result.plan?.actions.find((action) => action.id === "media")?.action).toBe(
+      "provided",
+    );
+  });
+
+  it("keeps the R2 checks when R2 is the selected storage provider", async () => {
+    const { orchestrator, provider } = await makeOrchestrator({ storageProvider: "r2" });
+    const report = await orchestrator.validateCloudflare(credentials);
+    expect(report.tokenValid).toBe(true);
+    expect(provider.diagnoseOptions).toEqual([{ checkR2: true }]);
+    const result = await orchestrator.plan("development", { credentials });
+    expect(provider.inventoryCalls).toEqual([
+      { accountId: "account-1", options: { buckets: true } },
+    ]);
+    expect(result.plan?.actions.find((action) => action.id === "media")?.action).toBe(
+      "create",
+    );
   });
 
   it("uses live inventory after the token is validated", async () => {

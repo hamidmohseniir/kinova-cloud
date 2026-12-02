@@ -16,9 +16,9 @@ import {
   planDeployment,
   isEnvironmentName,
   type DeploymentPlan,
-  type Environment,
   type EnvironmentName,
   type Manifest,
+  type StorageProviderId,
   type ValidationIssue,
 } from "@kinova/manifest";
 import { checkForUpdates, isWithinRange, type UpdateCheckResult } from "@kinova/update";
@@ -59,14 +59,10 @@ export interface CloudflareContext {
   adminToken?: string;
 }
 
-function environmentUsesR2(environment: Environment): boolean {
-  const disabled = new Set(environment.disabled);
-  return environment.buckets.some((bucket) => !disabled.has(bucket.id));
-}
-
-function manifestUsesR2(manifest: Manifest): boolean {
-  return Object.values(manifest.environments).some(environmentUsesR2);
-}
+// The installer connects Google Drive, so R2 resources are only probed when a
+// caller explicitly selects R2. The manifest always declares the media bucket,
+// but declaring it must not imply that R2 is in use.
+const DEFAULT_STORAGE_PROVIDER: StorageProviderId = "googleDrive";
 
 export interface OrchestratorDeps {
   repoRoot: string;
@@ -75,6 +71,7 @@ export interface OrchestratorDeps {
   createDiagnostics: (credentials: CloudflareCredentials) => ProviderFacade;
   createBundle: BundleFactory;
   preferredAccountId?: string;
+  storageProvider?: StorageProviderId;
   fetchImpl?: typeof fetch;
   now?: () => Date;
   stateStore?: FileStateStore;
@@ -125,11 +122,17 @@ export class SetupOrchestrator {
   readonly #deps: OrchestratorDeps;
   readonly #state: FileStateStore;
   readonly #preferredAccountId: string | undefined;
+  readonly #storageProvider: StorageProviderId;
 
   constructor(deps: OrchestratorDeps) {
     this.#deps = deps;
     this.#preferredAccountId = deps.preferredAccountId?.trim() || undefined;
+    this.#storageProvider = deps.storageProvider ?? DEFAULT_STORAGE_PROVIDER;
     this.#state = deps.stateStore ?? new FileStateStore(stateDir(deps.repoRoot));
+  }
+
+  #usesR2(): boolean {
+    return this.#storageProvider === "r2";
   }
 
   #redact(error: unknown, credentials: CloudflareCredentials | undefined): string {
@@ -195,7 +198,7 @@ export class SetupOrchestrator {
     return this.#deps
       .createDiagnostics(credentials)
       .diagnose(this.#preferredAccountId, {
-        checkR2: loaded.manifest ? manifestUsesR2(loaded.manifest) : true,
+        checkR2: this.#usesR2(),
       });
   }
 
@@ -216,7 +219,7 @@ export class SetupOrchestrator {
           context.selectedAccountId ?? this.#preferredAccountId,
         );
         const inventory = await bundle.provider.inventory(account.id, {
-          buckets: environmentUsesR2(loaded.manifest.environments[environmentName]),
+          buckets: this.#usesR2(),
         });
         observed = {
           databases: inventory.databases,
@@ -235,7 +238,9 @@ export class SetupOrchestrator {
 
     return {
       validation: loaded.validation,
-      plan: planDeployment(loaded.manifest, environmentName, observed),
+      plan: planDeployment(loaded.manifest, environmentName, observed, {
+        storageProvider: this.#storageProvider,
+      }),
     };
   }
 
@@ -287,14 +292,19 @@ export class SetupOrchestrator {
         context.selectedAccountId ?? this.#preferredAccountId,
       );
       const inventory = await bundle.provider.inventory(account.id, {
-        buckets: environmentUsesR2(manifest.environments[environmentName]),
+        buckets: this.#usesR2(),
       });
-      const plan = planDeployment(manifest, environmentName, {
-        databases: inventory.databases,
-        buckets: inventory.buckets,
-        workers: inventory.workers,
-        source: "cloudflare",
-      });
+      const plan = planDeployment(
+        manifest,
+        environmentName,
+        {
+          databases: inventory.databases,
+          buckets: inventory.buckets,
+          workers: inventory.workers,
+          source: "cloudflare",
+        },
+        { storageProvider: this.#storageProvider },
+      );
 
       if (plan.blocked) {
         return {
