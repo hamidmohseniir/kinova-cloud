@@ -1,10 +1,53 @@
 {
-  "name": "kinova-cloud",
+  "name": "kinova",
   "version": "0.1.0",
-  "private": true,
-  "description": "Kinova — private family platform: Cloudflare deployment engine, React administration dashboard, and modular backend.",
+  "description": "Kinova — private family platform: local graphical installer, Cloudflare deployment engine, and CLI.",
   "type": "module",
   "license": "MIT",
+  "author": "Kinova contributors",
+  "homepage": "https://github.com/hamidmohseniir/kinova-cloud#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hamidmohseniir/kinova-cloud.git"
+  },
+  "bugs": {
+    "url": "https://github.com/hamidmohseniir/kinova-cloud/issues"
+  },
+  "keywords": [
+    "kinova",
+    "cloudflare",
+    "workers",
+    "d1",
+    "r2",
+    "self-hosted",
+    "family",
+    "installer",
+    "cli"
+  ],
+  "bin": {
+    "kinova": "./installer/bin/kinova.mjs"
+  },
+  "files": [
+    "installer/bin",
+    "installer/dist/cli.js",
+    "installer/ui/dist",
+    "deploy/manifest.json",
+    "services/core-api/src/index.ts",
+    "services/core-api/src/logging.ts",
+    "services/core-api/src/version.ts",
+    "docs/en",
+    "docs/fa",
+    "README.md",
+    "README.fa.md",
+    "CHANGELOG.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "AI_DEVELOPMENT_GUIDE.md",
+    "LICENSE"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "workspaces": [
     "packages/*",
     "services/*",
@@ -18,14 +61,22 @@
     "check": "npm run check:docs",
     "check:docs": "node scripts/check-docs.mjs",
     "typecheck": "tsc -b",
-    "build": "npm run build -w @kinova/installer && npm run typecheck",
+    "build": "npm run build -w @kinova/installer && npm run typecheck && npm run build:cli",
+    "build:cli": "node scripts/build-cli.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
     "kinova": "node installer/bin/kinova.mjs",
-    "dev:installer": "npm run build && npm run kinova -- install"
+    "dev:installer": "npm run build && npm run kinova -- install",
+    "pack:check": "npm pack --dry-run",
+    "prepack": "npm run build",
+    "prepublishOnly": "npm run check && npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "wrangler": "4.170.0"
   },
   "devDependencies": {
     "@types/node": "24.10.15",
+    "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vitest": "5.1.2"
   }

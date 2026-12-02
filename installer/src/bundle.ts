@@ -1,4 +1,3 @@
-import { join } from "node:path";
 import {
   CloudflareApi,
   CloudflareProvider,
@@ -7,12 +6,14 @@ import {
 } from "@kinova/cloudflare";
 import type { Manifest } from "@kinova/manifest";
 import type { BundleFactory, ProviderBundle, ProviderFacade } from "./orchestrator.js";
+import { stateDir } from "./paths.js";
 
 export function createLiveDiagnostics(token: string): ProviderFacade {
   return new CloudflareProvider(new CloudflareApi({ token }));
 }
 
-export function makeLiveBundle(repoRoot: string): BundleFactory {
+export function makeLiveBundle(packageRoot: string, stateRoot = packageRoot): BundleFactory {
+  const deploymentStateDir = stateDir(stateRoot);
   return (token: string, manifest: Manifest, environmentName): ProviderBundle => {
     const api = new CloudflareApi({ token });
     const environment = manifest.environments[environmentName];
@@ -21,8 +22,9 @@ export function makeLiveBundle(repoRoot: string): BundleFactory {
       throw new Error(`Environment "${environmentName}" has no worker component to deploy.`);
     }
     const deployer = new WranglerWorkerDeployer({
-      cwd: repoRoot,
-      stateDir: join(repoRoot, ".kinova"),
+      cwd: stateRoot,
+      resourceRoot: packageRoot,
+      stateDir: deploymentStateDir,
       token,
       environmentName,
       environment,

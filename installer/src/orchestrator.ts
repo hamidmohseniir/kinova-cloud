@@ -49,6 +49,7 @@ export interface OrchestratorDeps {
   installerVersion: string;
   createDiagnostics: (token: string) => ProviderFacade;
   createBundle: BundleFactory;
+  preferredAccountId?: string;
   fetchImpl?: typeof fetch;
   now?: () => Date;
   stateStore?: FileStateStore;
@@ -103,6 +104,7 @@ export class SetupOrchestrator {
 
   constructor(deps: OrchestratorDeps) {
     this.#deps = deps;
+    this.#accountId = deps.preferredAccountId?.trim() || undefined;
     this.#state = deps.stateStore ?? new FileStateStore(stateDir(deps.repoRoot));
   }
 
@@ -162,9 +164,11 @@ export class SetupOrchestrator {
 
   async validateCloudflare(token: string): Promise<DiagnosticsReport> {
     const report = await this.#deps.createDiagnostics(token).diagnose();
-    if (report.tokenValid && report.accounts.length === 1) {
+    if (report.tokenValid) {
       this.#token = token;
-      this.#accountId = report.accounts[0]!.account.id;
+      if (!this.#accountId && report.accounts.length === 1) {
+        this.#accountId = report.accounts[0]!.account.id;
+      }
     }
     return report;
   }

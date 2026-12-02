@@ -46,6 +46,7 @@ export interface ResourceLookup {
 
 export interface WranglerDeployerOptions {
   cwd: string;
+  resourceRoot?: string;
   token: string;
   environmentName: string;
   environment: Environment;
@@ -71,7 +72,8 @@ export class WranglerWorkerDeployer implements WorkerDeployer {
   }
 
   async #buildConfig(accountId: string): Promise<{ path: string; config: unknown }> {
-    const { environment, environmentName, worker, resources, cwd, stateDir } = this.#options;
+    const { environment, environmentName, worker, resources, cwd, resourceRoot, stateDir } =
+      this.#options;
     const [databases, buckets] = await Promise.all([
       resources.listD1Databases(accountId),
       resources.listR2Buckets(accountId),
@@ -114,7 +116,7 @@ export class WranglerWorkerDeployer implements WorkerDeployer {
 
     const config = {
       name: worker.id,
-      main: resolve(cwd, worker.entry),
+      main: resolve(resourceRoot ?? cwd, worker.entry),
       compatibility_date: worker.compatibilityDate,
       observability: { enabled: true },
       vars: plainBindings,

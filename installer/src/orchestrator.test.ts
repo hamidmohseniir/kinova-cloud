@@ -27,12 +27,14 @@ function fakeDiagnostics(): DiagnosticsReport {
 
 class FakeProvider implements ProviderFacade {
   readonly inventoryCalls: string[] = [];
+  readonly discoverAccountCalls: (string | undefined)[] = [];
 
   async diagnose(): Promise<DiagnosticsReport> {
     return fakeDiagnostics();
   }
 
-  async discoverAccount(): Promise<{ id: string; name: string }> {
+  async discoverAccount(preferredAccountId?: string): Promise<{ id: string; name: string }> {
+    this.discoverAccountCalls.push(preferredAccountId);
     return { id: "account-1", name: "Test Account" };
   }
 
@@ -66,6 +68,7 @@ class FakeProvisioner implements Provisioner {
 async function makeOrchestrator(options: {
   provisioner?: FakeProvisioner;
   fetchImpl?: typeof fetch;
+  preferredAccountId?: string;
 } = {}) {
   const directory = await mkdtemp(join(tmpdir(), "kinova-orchestrator-"));
   const provider = new FakeProvider();
@@ -74,6 +77,7 @@ async function makeOrchestrator(options: {
     repoRoot,
     manifestPath,
     installerVersion: "0.1.0",
+    ...(options.preferredAccountId ? { preferredAccountId: options.preferredAccountId } : {}),
     createDiagnostics: () => provider,
     createBundle: (_token: string, _manifest: Manifest) => ({ provider, provisioner }),
     fetchImpl:
@@ -101,6 +105,16 @@ describe("SetupOrchestrator", () => {
     const result = await orchestrator.plan("development");
     expect(result.plan?.observedSource).toBe("cloudflare");
     expect(provider.inventoryCalls).toEqual(["account-1"]);
+  });
+
+  it("passes the configured account ID to account discovery", async () => {
+    const { orchestrator, provider } = await makeOrchestrator({
+      preferredAccountId: "account-2",
+    });
+    await orchestrator.validateCloudflare("cf_test_token_123456");
+    const result = await orchestrator.plan("development");
+    expect(result.plan?.observedSource).toBe("cloudflare");
+    expect(provider.discoverAccountCalls).toEqual(["account-2"]);
   });
 
   it("refuses to deploy without explicit confirmation", async () => {

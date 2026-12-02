@@ -1,0 +1,48 @@
+name: Publish
+
+# Manual only. Publishing is intentionally not automatic and has never been run.
+# Before using it, a maintainer must:
+#   1. Configure this repository/workflow as a trusted publisher for the `kinova`
+#      package on npm (npmjs.com → package → Settings → Trusted publishing).
+#   2. Confirm the `kinova` name is still available or already owned by this project.
+#   3. Optionally add required reviewers to the `npm` environment below.
+# No long-lived npm token is used or stored: npm exchanges the GitHub OIDC token
+# for a short-lived publish credential and attaches provenance.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: Type PUBLISH to confirm this is an authorized release
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    name: Publish kinova to npm
+    if: inputs.confirm == 'PUBLISH'
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          registry-url: https://registry.npmjs.org
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Validate before publishing
+        run: npm run check && npm run typecheck && npm test && npm run build
+
+      - name: Publish with provenance
+        run: npm publish --provenance --access public

@@ -18,9 +18,9 @@ import {
   type DeployOutcome,
   type PlanResult,
 } from "./orchestrator.js";
-import { uiBuildDir } from "./paths.js";
+import { uiBuildDir, stateDir } from "./paths.js";
 import { SessionStore, type SetupSession } from "./session.js";
-import type { DeploymentRecord } from "./state.js";
+import { FileStateStore, type DeploymentRecord } from "./state.js";
 
 const SESSION_COOKIE = "kinova_session";
 const CSRF_HEADER = "x-kinova-csrf";
@@ -41,6 +41,8 @@ export interface SetupServerOptions {
   repoRoot: string;
   manifestPath?: string;
   installerVersion?: string;
+  stateRoot?: string;
+  accountId?: string;
   host?: string;
   port?: number;
   uiDir?: string;
@@ -259,18 +261,24 @@ function summarizeCheck(check: EnvironmentCheck): Json {
 
 export async function startSetupServer(options: SetupServerOptions): Promise<RunningSetupServer> {
   const repoRoot = options.repoRoot;
+  const stateRoot = options.stateRoot ?? process.cwd();
   const manifestPath = options.manifestPath ?? resolve(repoRoot, DEFAULT_MANIFEST_PATH);
   const installerVersion = options.installerVersion ?? INSTALLER_VERSION;
   const uiDir = resolve(options.uiDir ?? uiBuildDir(repoRoot));
+  const accountId =
+    options.accountId?.trim() ||
+    process.env.KINOVA_CLOUDFLARE_ACCOUNT_ID?.trim() ||
+    undefined;
   const backend =
     options.backend ??
     new SetupOrchestrator({
       repoRoot,
       manifestPath,
       installerVersion,
+      ...(accountId ? { preferredAccountId: accountId } : {}),
       createDiagnostics: createLiveDiagnostics,
-      createBundle: makeLiveBundle(repoRoot),
-      stateStore: undefined,
+      createBundle: makeLiveBundle(repoRoot, stateRoot),
+      stateStore: new FileStateStore(stateDir(stateRoot)),
     });
   const sessions = new SessionStore();
 

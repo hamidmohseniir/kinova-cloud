@@ -16,7 +16,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Minimal deployable `core-api` Worker with `/health`, `/ready`, and `/version`, structured sanitized logging, and tests.
 - Read-only GitHub Releases update checker with semver, compatibility evaluation, release metadata, network/rate-limit/invalid-response handling, and version contracts for the future dashboard and Android client.
 - Bilingual documentation for the deployment engine, updates and execution, installation, architecture, and roadmap.
-- CI now runs `npm ci`, documentation checks, type-checking, tests, and the build.
+- CI now runs `npm ci`, documentation checks, type-checking, tests, the build, and a package dry-run.
+
+### Distribution
+
+- The root package is now the publishable `kinova` npm package (`bin.kinova` → `installer/bin/kinova.mjs`), with the private workspace code bundled into `installer/dist/cli.js` by esbuild and runtime assets (manifest, Worker source, setup UI, docs, license) declared in `files`. `wrangler` stays a runtime dependency.
+- `npx kinova install` starts the loopback graphical installer, opens the browser, detects an already-running Kinova installer, reports port conflicts clearly, and shuts down cleanly on Ctrl+C.
+- Deployment state (`.kinova/state.json`, generated Wrangler config) is written under the current working directory, so the installed package directory stays untouched; Worker source and UI resolve from the package root.
+- `npm run pack:check` inspects the publishable file list; `prepack` rebuilds the CLI bundle before packing.
+- `KINOVA_CLOUDFLARE_ACCOUNT_ID` now selects the Cloudflare account for provider discovery instead of being ignored.
+
+### Fixed
+
+- `kinova --version` (and `-v`) now prints the package version instead of falling through to help; `install --version` behaves the same.
+- `kinova --token <secret>` is rejected with exit code `2` before any output, and tokens remain unsupported as arguments.
+- Unknown commands, unknown options, missing option values, and unexpected extra arguments exit with code `2` and a usage hint instead of silently printing help and exiting `0`.
 
 - Initial repository foundation: project structure, bilingual documentation (`README.md`, `README.fa.md`), architecture and roadmap docs.
 - Repository configuration: `.gitignore`, `.editorconfig`, `.gitattributes`, `.npmrc`, `.nvmrc`, `.env.example`, MIT `LICENSE`.
@@ -34,4 +48,4 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Real Cloudflare provisioning and Worker deployment have not been executed against a live account from this development environment; the code paths are tested only with fake responses.
 - No administrator account, authentication, membership, messaging, media API, E2E encryption, React administration dashboard, database migration application, update executor, cleanup flow, or Android client exists yet. Those capabilities remain planned — see the [roadmap](docs/en/development-roadmap.md).
-- No npm package is published; `npx kinova` does not work.
+- The `kinova` npm package is publication-ready but **not published**; plain `npx kinova` will not resolve from the public registry until a maintainer publishes it. The package name was unclaimed (registry returned 404) during preparation and must be rechecked immediately before publishing.

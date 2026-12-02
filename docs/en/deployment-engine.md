@@ -2,7 +2,7 @@
 
 > **Status: Phase 1 — implemented in this checkout, not production-ready.**
 >
-> The installer, manifest validation, deterministic planner, Cloudflare provider, and the minimal `core-api` Worker exist and are covered by automated tests that use fake Cloudflare responses. They have **not** been executed against a real Cloudflare account from this development environment. No published npm package exists, so `npx kinova` does **not** work. Do not use this on a real family deployment yet.
+> The installer, manifest validation, deterministic planner, Cloudflare provider, minimal `core-api` Worker, and the publication-ready `kinova` npm package exist and are covered by automated tests that use fake Cloudflare responses. They have **not** been executed against a real Cloudflare account from this development environment. The npm package is **not published**, so plain `npx kinova` does not resolve from the public registry yet. Do not use this on a real family deployment yet.
 
 - [فارسی](../fa/deployment-engine.md)
 
@@ -17,6 +17,7 @@
 | D1 database and private R2 bucket creation | Implemented code path; **not** run against a live account |
 | Worker deployment through Wrangler | Implemented code path; **not** run against a live account |
 | Loopback graphical setup flow with explicit confirmation | Implemented and exercised locally |
+| Publishable `kinova` npm package with bundled CLI and setup UI | Implemented; not published |
 | Minimal `core-api` Worker (`/health`, `/ready`, `/version`) | Implemented and unit-tested |
 | Read-only GitHub Releases update check | Implemented and unit-tested |
 | Automatic update executor | **Not implemented** — see [updates-and-execution](updates-and-execution.md) |
@@ -39,7 +40,8 @@ npm ci
 npm run check        # required files and relative Markdown links
 npm run typecheck    # tsc -b across all workspace packages
 npm test             # Vitest suite
-npm run build        # compiles the installer and builds the React setup UI
+npm run build        # compiles, type-checks, builds the UI, and bundles the CLI
+npm run pack:check   # npm pack --dry-run; inspect the publishable file list
 ```
 
 The tests never call Cloudflare. They inject fake fetch implementations, fake provisioning, and fake process runners, so they run offline.
@@ -47,15 +49,18 @@ The tests never call Cloudflare. They inject fake fetch implementations, fake pr
 ## Graphical installer
 
 ```bash
-npm run build
-npm run kinova -- install
+npx kinova install            # after the maintainer publishes the package
+npm run build && npm run kinova -- install   # from a checkout
 ```
+
+The tarball fallback (`npx --yes --package ./kinova-0.1.0.tgz kinova install`) is covered in [installation-overview](installation-overview.md).
 
 Defaults:
 
 - Listens on `http://127.0.0.1:4317` only.
 - Opens the browser automatically; pass `--no-open` to skip that.
 - Pass `--port <number>` to choose another loopback port.
+- Refuses to start when another Kinova installer already answers on the same port.
 
 The flow is: environment checks → Cloudflare token entry and validation → administrator form → deployment plan review → confirmation → deployment and health checks → result summary. Progress and results come from the real local API; the UI does not simulate success. If the API reports a failure, the UI shows that failure.
 
@@ -64,7 +69,7 @@ The flow is: environment checks → Cloudflare token entry and validation → ad
 The setup server is intentionally narrow:
 
 - Binds to `127.0.0.1`; it does not accept remote connections.
-- Rejects requests whose `Host` or `Origin` does not match the loopback server.
+- Rejects any request whose `Host` header is not a loopback host, and rejects every `POST` whose `Origin` is missing or does not match the loopback server.
 - Creates an in-memory session with an `HttpOnly`, `SameSite=Strict` cookie.
 - Requires the `x-kinova-csrf` header on every `POST`.
 - Accepts JSON requests only, with a 64 KB body limit.
@@ -86,20 +91,27 @@ API routes are loopback-only and versioned by behavior, not by URL:
 
 ## Command-line interface
 
+After the package is published:
+
 ```bash
-npm run kinova -- --help
-npm run kinova -- doctor
-npm run kinova -- validate
-npm run kinova -- plan [--env development|staging|production] [--json]
-npm run kinova -- status [--json]
-npm run kinova -- update-check
+npx kinova --help
+npx kinova --version
+npx kinova doctor
+npx kinova validate
+npx kinova plan [--env development|staging|production] [--json]
+npx kinova status [--json]
+npx kinova update-check
 ```
 
-- Exit codes: `0` success, `1` failed check or operation, `2` invalid usage.
-- Tokens are rejected as command-line arguments. For a live plan, export `KINOVA_CLOUDFLARE_API_TOKEN` in the shell instead.
+From a checkout, replace `npx kinova` with `npm run kinova --`.
+
+- Exit codes: `0` success, `1` failed check or operation, `2` invalid usage (unknown command or option, missing flag value, unexpected extra argument).
+- `--version`/`-v` prints the package version, even when combined with a command.
+- Tokens are rejected as command-line arguments; `--token` exits with code `2` before doing anything. For a live plan, export `KINOVA_CLOUDFLARE_API_TOKEN` in the shell instead.
+- If the token can access several Cloudflare accounts, export `KINOVA_CLOUDFLARE_ACCOUNT_ID`.
 - Without a token, `plan` uses an empty observed state and reports what would be created.
 
-`doctor` checks Node.js, npm, the operating system, the manifest, the Worker source, and whether the setup UI is built. `status` reads `.kinova/state.json` written after a deployment; it contains no secrets.
+`doctor` checks Node.js, npm, the operating system, the manifest, the Worker source, and whether the setup UI is built. `status` reads `.kinova/state.json`, written after a deployment under the directory the CLI was started in (the current working directory), not the package install directory; it contains no secrets.
 
 ## Deployment manifest
 
