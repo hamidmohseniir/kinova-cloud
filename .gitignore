@@ -1,0 +1,73 @@
+# --- Dependencies ---
+node_modules/
+.pnp
+.pnp.js
+.yarn/*
+!.yarn/patches
+!.yarn/releases
+!.yarn/plugins
+!.yarn/versions
+
+# --- Build output ---
+dist/
+build/
+out/
+.next/
+.output/
+.turbo/
+*.tsbuildinfo
+coverage/
+
+# --- Cloudflare / Wrangler ---
+.wrangler/
+.wrangler.toml.local
+.dev.vars
+.dev.vars.*
+worker-configuration.d.ts
+
+# --- Environment and secrets ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+secrets/
+credentials/
+.secrets/
+
+# --- Local deployment state ---
+.kinova/
+deploy/.state/
+deploy/.cache/
+
+# --- Logs and temporary files ---
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.tmp
+*.temp
+tmp/
+
+# --- Test output ---
+test-results/
+playwright-report/
+.vitest/
+.nyc_output/
+
+# --- OS-generated files ---
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.swp
+*~
+
+# --- Editor files ---
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json.example
