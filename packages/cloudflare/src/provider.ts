@@ -1,5 +1,4 @@
-import { CloudflareApi, type CloudflareAccount } from "./client.js";
-import { redactError } from "./redact.js";
+import { CloudflareApi, type CloudflareAccount, type CloudflareAuthMode } from "./client.js";
 
 export interface Inventory {
   databases: { name: string; uuid: string }[];
@@ -18,10 +17,18 @@ export interface AccountDiagnostics {
   permissions: PermissionCheck[];
 }
 
+export interface CloudflareIdentity {
+  id: string;
+  email?: string;
+}
+
 export interface DiagnosticsReport {
-  tokenValid: boolean;
-  tokenStatus: string;
+  authMode: CloudflareAuthMode;
+  credentialsValid: boolean;
+  credentialStatus: string;
+  identity?: CloudflareIdentity;
   accounts: AccountDiagnostics[];
+  selectedAccountId?: string;
   problems: string[];
 }
 
@@ -36,27 +43,33 @@ export class CloudflareProvider {
     return this.#api;
   }
 
-  verifyToken() {
-    return this.#api.verifyToken();
+  get authMode(): CloudflareAuthMode {
+    return this.#api.authMode;
+  }
+
+  verifyCredentials() {
+    return this.#api.verifyCredentials();
   }
 
   async discoverAccount(preferredAccountId?: string): Promise<CloudflareAccount> {
     const accounts = await this.#api.listAccounts();
     if (accounts.length === 0) {
       throw new Error(
-        "The API token cannot access any Cloudflare accounts. Grant the token access to an account.",
+        "These Cloudflare credentials cannot access any account. Confirm the account email and key or the token's account scope.",
       );
     }
     if (preferredAccountId) {
       const match = accounts.find((account) => account.id === preferredAccountId);
       if (!match) {
-        throw new Error(`Account ${preferredAccountId} is not accessible with this token.`);
+        throw new Error(
+          `Account ${preferredAccountId} is not accessible with these Cloudflare credentials.`,
+        );
       }
       return match;
     }
     if (accounts.length > 1) {
       throw new Error(
-        "The API token can access multiple accounts. Specify KINOVA_CLOUDFLARE_ACCOUNT_ID.",
+        "These Cloudflare credentials can access multiple accounts. Select one account before continuing.",
       );
     }
     return accounts[0]!;
@@ -75,28 +88,39 @@ export class CloudflareProvider {
     };
   }
 
-  async diagnose(): Promise<DiagnosticsReport> {
+  #redact(error: unknown): string {
+    return this.#api.redact(error instanceof Error ? error.message : String(error));
+  }
+
+  async diagnose(preferredAccountId?: string): Promise<DiagnosticsReport> {
+    const authMode = this.#api.authMode;
     const problems: string[] = [];
-    let tokenStatus = "invalid";
+    let credentialStatus = "invalid";
+    let identity: CloudflareIdentity | undefined;
     try {
-      const verification = await this.#api.verifyToken();
-      tokenStatus = verification.status;
+      const verification = await this.#api.verifyCredentials();
+      credentialStatus = verification.status;
       if (verification.status !== "active") {
-        problems.push(`The API token status is "${verification.status}".`);
+        problems.push(`The credential status is "${verification.status}".`);
+      } else if (verification.id) {
+        identity = {
+          id: verification.id,
+          ...(verification.email ? { email: verification.email } : {}),
+        };
       }
     } catch (error) {
-      problems.push(redactError(error));
-      return { tokenValid: false, tokenStatus, accounts: [], problems };
+      problems.push(this.#redact(error));
+      return { authMode, credentialsValid: false, credentialStatus, accounts: [], problems };
     }
 
     let accounts: CloudflareAccount[] = [];
     try {
       accounts = await this.#api.listAccounts();
     } catch (error) {
-      problems.push(redactError(error));
+      problems.push(this.#redact(error));
     }
     if (accounts.length === 0) {
-      problems.push("No Cloudflare accounts are accessible with this token.");
+      problems.push("No Cloudflare accounts are accessible with these credentials.");
     }
 
     const diagnostics: AccountDiagnostics[] = [];
@@ -107,7 +131,7 @@ export class CloudflareProvider {
           await action();
           permissions.push({ scope, ok: true, message: "Access confirmed." });
         } catch (error) {
-          permissions.push({ scope, ok: false, message: redactError(error) });
+          permissions.push({ scope, ok: false, message: this.#redact(error) });
         }
       };
 
@@ -118,10 +142,27 @@ export class CloudflareProvider {
       diagnostics.push({ account, permissions });
     }
 
+    let selectedAccountId: string | undefined;
+    const preferred = preferredAccountId?.trim();
+    if (preferred) {
+      if (accounts.some((account) => account.id === preferred)) {
+        selectedAccountId = preferred;
+      } else {
+        problems.push(
+          `The configured account ${preferred} is not accessible with these Cloudflare credentials.`,
+        );
+      }
+    } else if (accounts.length === 1) {
+      selectedAccountId = accounts[0]!.id;
+    }
+
     return {
-      tokenValid: tokenStatus === "active",
-      tokenStatus,
+      authMode,
+      credentialsValid: credentialStatus === "active",
+      credentialStatus,
+      ...(identity ? { identity } : {}),
       accounts: diagnostics,
+      ...(selectedAccountId ? { selectedAccountId } : {}),
       problems,
     };
   }

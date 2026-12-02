@@ -19,12 +19,26 @@ export interface AccountDiagnostics {
   permissions: PermissionCheck[];
 }
 
+export type AuthMode = "apiToken" | "globalApiKey";
+
+export interface CloudflareIdentity {
+  id: string;
+  email?: string;
+}
+
 export interface DiagnosticsReport {
-  tokenValid: boolean;
-  tokenStatus: string;
+  authMode: AuthMode;
+  credentialsValid: boolean;
+  credentialStatus: string;
+  identity?: CloudflareIdentity;
   accounts: AccountDiagnostics[];
+  selectedAccountId?: string;
   problems: string[];
 }
+
+export type CloudflareCredentials =
+  | { mode: "apiToken"; token: string }
+  | { mode: "globalApiKey"; email: string; apiKey: string };
 
 export interface ValidationIssue {
   severity: "error" | "warning";

@@ -5,6 +5,7 @@ import { createRequire } from "node:module";
 import type { Environment, WorkerComponent } from "@kinova/manifest";
 import type { WorkerDeploymentResult } from "./apply.js";
 import type { WorkerDeployer } from "./provisioner.js";
+import { credentialSecret, type CloudflareCredentials } from "./client.js";
 import { redactError } from "./redact.js";
 
 export interface ProcessResult {
@@ -47,7 +48,7 @@ export interface ResourceLookup {
 export interface WranglerDeployerOptions {
   cwd: string;
   resourceRoot?: string;
-  token: string;
+  credentials: CloudflareCredentials;
   environmentName: string;
   environment: Environment;
   worker: WorkerComponent;
@@ -58,6 +59,37 @@ export interface WranglerDeployerOptions {
 }
 
 const WORKERS_URL_RE = /https:\/\/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.workers\.dev/gi;
+
+const CREDENTIAL_ENV_KEYS = new Set([
+  "CLOUDFLARE_API_TOKEN",
+  "CLOUDFLARE_API_KEY",
+  "CLOUDFLARE_EMAIL",
+  "CLOUDFLARE_API_USER_SERVICE_KEY",
+  "CF_API_TOKEN",
+  "CF_API_KEY",
+  "CF_API_EMAIL",
+]);
+
+export function buildCloudflareEnv(
+  base: NodeJS.ProcessEnv,
+  credentials: CloudflareCredentials,
+  accountId: string,
+): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = { ...base };
+  for (const key of Object.keys(env)) {
+    if (CREDENTIAL_ENV_KEYS.has(key.toUpperCase())) delete env[key];
+  }
+  if (credentials.mode === "apiToken") {
+    env.CLOUDFLARE_API_TOKEN = credentials.token;
+  } else {
+    env.CLOUDFLARE_API_KEY = credentials.apiKey;
+    env.CLOUDFLARE_EMAIL = credentials.email;
+  }
+  env.CLOUDFLARE_ACCOUNT_ID = accountId;
+  env.WRANGLER_SEND_METRICS = "false";
+  env.CI = "1";
+  return env;
+}
 
 // Run Wrangler's CLI through Node instead of a shell so no argument is re-parsed.
 function resolveWranglerCli(): string {
@@ -141,20 +173,14 @@ export class WranglerWorkerDeployer implements WorkerDeployer {
 
     const result = await runner(process.execPath, [wranglerCli, "deploy", "--config", path], {
       cwd: this.#options.cwd,
-      env: {
-        ...process.env,
-        CLOUDFLARE_API_TOKEN: this.#options.token,
-        CLOUDFLARE_ACCOUNT_ID: accountId,
-        WRANGLER_SEND_METRICS: "false",
-        CI: "1",
-      },
+      env: buildCloudflareEnv(process.env, this.#options.credentials, accountId),
     });
 
     if (result.code !== 0) {
       throw new Error(
         redactError(
           new Error(result.stderr.trim() || result.stdout.trim() || "Wrangler deployment failed."),
-          this.#options.token,
+          credentialSecret(this.#options.credentials),
         ),
       );
     }

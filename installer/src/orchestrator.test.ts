@@ -3,12 +3,21 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { DiagnosticsReport, Inventory, Provisioner } from "@kinova/cloudflare";
+import type {
+  CloudflareCredentials,
+  DiagnosticsReport,
+  Inventory,
+  Provisioner,
+} from "@kinova/cloudflare";
 import type { Manifest } from "@kinova/manifest";
 import { SetupOrchestrator, type ProviderFacade } from "./orchestrator.js";
 import { FileStateStore } from "./state.js";
 
 const repoRoot = fileURLToPath(new URL("../..", import.meta.url));
+const credentials: CloudflareCredentials = {
+  mode: "apiToken",
+  token: "cf_test_token_123456",
+};
 const manifestPath = join(repoRoot, "deploy", "manifest.json");
 
 function fakeDiagnostics(): DiagnosticsReport {
@@ -79,7 +88,7 @@ async function makeOrchestrator(options: {
     installerVersion: "0.1.0",
     ...(options.preferredAccountId ? { preferredAccountId: options.preferredAccountId } : {}),
     createDiagnostics: () => provider,
-    createBundle: (_token: string, _manifest: Manifest) => ({ provider, provisioner }),
+    createBundle: (_credentials: CloudflareCredentials, _manifest: Manifest) => ({ provider, provisioner }),
     fetchImpl:
       options.fetchImpl ??
       (async () => new Response(JSON.stringify({ ok: true }), { status: 200 })),
@@ -100,9 +109,9 @@ describe("SetupOrchestrator", () => {
 
   it("uses live inventory after the token is validated", async () => {
     const { orchestrator, provider } = await makeOrchestrator();
-    const report = await orchestrator.validateCloudflare("cf_test_token_123456");
+    const report = await orchestrator.validateCloudflare(credentials);
     expect(report.tokenValid).toBe(true);
-    const result = await orchestrator.plan("development");
+    const result = await orchestrator.plan("development", { credentials });
     expect(result.plan?.observedSource).toBe("cloudflare");
     expect(provider.inventoryCalls).toEqual(["account-1"]);
   });
@@ -111,40 +120,46 @@ describe("SetupOrchestrator", () => {
     const { orchestrator, provider } = await makeOrchestrator({
       preferredAccountId: "account-2",
     });
-    await orchestrator.validateCloudflare("cf_test_token_123456");
-    const result = await orchestrator.plan("development");
+    await orchestrator.validateCloudflare(credentials);
+    const result = await orchestrator.plan("development", { credentials });
     expect(result.plan?.observedSource).toBe("cloudflare");
     expect(provider.discoverAccountCalls).toEqual(["account-2"]);
   });
 
   it("refuses to deploy without explicit confirmation", async () => {
     const { orchestrator } = await makeOrchestrator();
-    await orchestrator.validateCloudflare("cf_test_token_123456");
-    const outcome = await orchestrator.deploy("development", {
-      confirmation: "yes",
-      confirmDestructive: false,
-    });
+    const outcome = await orchestrator.deploy(
+      "development",
+      {
+        confirmation: "yes",
+        confirmDestructive: false,
+      },
+      { credentials },
+    );
     expect(outcome.ok).toBe(false);
     expect(outcome.failure?.code).toBe("confirmation-required");
   });
 
-  it("requires a validated token before deploying", async () => {
+  it("requires validated credentials before deploying", async () => {
     const { orchestrator } = await makeOrchestrator();
     const outcome = await orchestrator.deploy("development", {
       confirmation: "DEPLOY",
       confirmDestructive: false,
     });
     expect(outcome.ok).toBe(false);
-    expect(outcome.failure?.code).toBe("token-required");
+    expect(outcome.failure?.code).toBe("credentials-required");
   });
 
   it("applies the plan, runs real health checks, and records the deployment", async () => {
     const { orchestrator, provisioner } = await makeOrchestrator();
-    await orchestrator.validateCloudflare("cf_test_token_123456");
-    const outcome = await orchestrator.deploy("development", {
-      confirmation: "DEPLOY",
-      confirmDestructive: false,
-    });
+    const outcome = await orchestrator.deploy(
+      "development",
+      {
+        confirmation: "DEPLOY",
+        confirmDestructive: false,
+      },
+      { credentials },
+    );
 
     expect(outcome.ok).toBe(true);
     expect(outcome.status).toBe("deployed");
@@ -170,11 +185,14 @@ describe("SetupOrchestrator", () => {
       return new Response("{}", { status });
     }) as typeof fetch;
     const { orchestrator } = await makeOrchestrator({ fetchImpl });
-    await orchestrator.validateCloudflare("cf_test_token_123456");
-    const outcome = await orchestrator.deploy("development", {
-      confirmation: "DEPLOY",
-      confirmDestructive: false,
-    });
+    const outcome = await orchestrator.deploy(
+      "development",
+      {
+        confirmation: "DEPLOY",
+        confirmDestructive: false,
+      },
+      { credentials },
+    );
     expect(outcome.status).toBe("degraded");
     expect(outcome.ok).toBe(false);
     expect(outcome.health.find((check) => check.path === "/ready")?.ok).toBe(false);

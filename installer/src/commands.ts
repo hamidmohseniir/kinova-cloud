@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
-import type { DiagnosticsReport } from "@kinova/cloudflare";
+import type { CloudflareCredentials, DiagnosticsReport } from "@kinova/cloudflare";
 import type { DeploymentPlan, EnvironmentName, ValidationIssue } from "@kinova/manifest";
 import type { UpdateCheckResult } from "@kinova/update";
 import { parseArgs, type ParsedArgs } from "./args.js";
@@ -224,9 +224,13 @@ export function formatPlan(plan: DeploymentPlan): string[] {
   return lines;
 }
 
-function tokenFromEnv(runtime: CliRuntime): string | undefined {
+function credentialsFromEnv(runtime: CliRuntime): CloudflareCredentials | undefined {
   const token = runtime.env.KINOVA_CLOUDFLARE_API_TOKEN?.trim();
-  return token && token.length > 0 ? token : undefined;
+  if (token) return { mode: "apiToken", token };
+  const email = runtime.env.KINOVA_CLOUDFLARE_EMAIL?.trim();
+  const apiKey = runtime.env.KINOVA_CLOUDFLARE_API_KEY?.trim();
+  if (email && apiKey) return { mode: "globalApiKey", email, apiKey };
+  return undefined;
 }
 
 export function preferredAccountIdFromEnv(env: NodeJS.ProcessEnv): string | undefined {
@@ -280,23 +284,31 @@ async function runPlan(runtime: CliRuntime, args: ParsedArgs): Promise<number> {
   }
   const environment: EnvironmentName = requested;
   const orchestrator = createOrchestrator(runtime);
-  const token = tokenFromEnv(runtime);
+  const credentials = credentialsFromEnv(runtime);
+  const accountId = preferredAccountIdFromEnv(runtime.env);
 
-  if (token) {
+  if (credentials) {
     let diagnostics: DiagnosticsReport;
     try {
-      diagnostics = await orchestrator.validateCloudflare(token);
+      diagnostics = await orchestrator.validateCloudflare(credentials);
     } catch (error) {
       runtime.err(`Cloudflare credential validation failed: ${error instanceof Error ? error.message : String(error)}`);
       return 1;
     }
-    if (!diagnostics.tokenValid || diagnostics.accounts.length === 0) {
+    if (!diagnostics.credentialsValid || diagnostics.accounts.length === 0) {
       for (const problem of diagnostics.problems) runtime.err(`Cloudflare: ${problem}`);
+      return 1;
+    }
+    if (!diagnostics.selectedAccountId && diagnostics.accounts.length > 1) {
+      runtime.err("These Cloudflare credentials can access multiple accounts. Set KINOVA_CLOUDFLARE_ACCOUNT_ID.");
       return 1;
     }
   }
 
-  const result = await orchestrator.plan(environment);
+  const result = await orchestrator.plan(environment, {
+    ...(credentials ? { credentials } : {}),
+    ...(accountId ? { selectedAccountId: accountId } : {}),
+  });
   if (!result.validation.ok) {
     if (flagEnabled(args, "json")) {
       runtime.out(JSON.stringify(result, null, 2));

@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { timingSafeEqual } from "node:crypto";
-import type { DiagnosticsReport } from "@kinova/cloudflare";
+import type { CloudflareCredentials, DiagnosticsReport } from "@kinova/cloudflare";
 import type { UpdateCheckResult } from "@kinova/update";
 import {
   DEFAULT_MANIFEST_PATH,
@@ -15,11 +15,12 @@ import { checkEnvironment, type EnvironmentCheck } from "./environment.js";
 import {
   isEnvironmentName,
   SetupOrchestrator,
+  type CloudflareContext,
   type DeployOutcome,
   type PlanResult,
 } from "./orchestrator.js";
 import { uiBuildDir, stateDir } from "./paths.js";
-import { SessionStore, type SetupSession } from "./session.js";
+import { clearSessionCredentials, SessionStore, type SetupSession } from "./session.js";
 import { FileStateStore, type DeploymentRecord } from "./state.js";
 
 const SESSION_COOKIE = "kinova_session";
@@ -27,11 +28,15 @@ const CSRF_HEADER = "x-kinova-csrf";
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
 export interface SetupBackend {
-  validateCloudflare(token: string): Promise<DiagnosticsReport>;
-  plan(environment: Parameters<SetupOrchestrator["plan"]>[0]): Promise<PlanResult>;
+  validateCloudflare(credentials: CloudflareCredentials): Promise<DiagnosticsReport>;
+  plan(
+    environment: Parameters<SetupOrchestrator["plan"]>[0],
+    context: CloudflareContext,
+  ): Promise<PlanResult>;
   deploy(
     environment: Parameters<SetupOrchestrator["deploy"]>[0],
     options: { confirmation: string; confirmDestructive: boolean },
+    context: CloudflareContext,
   ): Promise<DeployOutcome>;
   lastDeployment(): Promise<DeploymentRecord | null>;
   updateCheck(installedVersion?: string): Promise<UpdateCheckResult>;
@@ -188,6 +193,28 @@ function requireString(value: unknown, field: string, min: number, max: number):
   return value.trim();
 }
 
+function parseCredentials(body: Json): CloudflareCredentials {
+  const mode = body.mode;
+  if (mode === "apiToken") {
+    return { mode, token: requireString(body.token, "token", 8, 4096) };
+  }
+  if (mode === "globalApiKey") {
+    return {
+      mode,
+      email: requireString(body.email, "email", 3, 254),
+      apiKey: requireString(body.apiKey, "apiKey", 8, 4096),
+    };
+  }
+  throw new HttpError(400, 'Authentication mode must be "globalApiKey" or "apiToken".');
+}
+
+function sessionContext(session: SetupSession | undefined): CloudflareContext {
+  return {
+    ...(session?.credentials ? { credentials: session.credentials } : {}),
+    ...(session?.accountId ? { selectedAccountId: session.accountId } : {}),
+  };
+}
+
 const MIME_TYPES: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -335,10 +362,40 @@ export async function startSetupServer(options: SetupServerOptions): Promise<Run
         }
         case "/api/cloudflare/validate": {
           if (req.method !== "POST") throw new HttpError(405, "Method not allowed.");
+          if (!session) throw new HttpError(401, "A setup session is required.");
           const body = await readJson(req);
-          const token = requireString(body.token, "token", 8, 4096);
-          const report = await backend.validateCloudflare(token);
+          const credentials = parseCredentials(body);
+          const report = await backend.validateCloudflare(credentials);
+          if (report.credentialsValid && report.accounts.length > 0) {
+            session.credentials = credentials;
+            session.accounts = report.accounts.map((entry) => entry.account);
+            if (report.selectedAccountId) session.accountId = report.selectedAccountId;
+            else delete session.accountId;
+          } else {
+            clearSessionCredentials(session);
+          }
           sendJson(res, 200, report);
+          return;
+        }
+        case "/api/cloudflare/account": {
+          if (req.method !== "POST") throw new HttpError(405, "Method not allowed.");
+          if (!session?.credentials || !session.accounts) {
+            throw new HttpError(409, "Validate Cloudflare credentials before selecting an account.");
+          }
+          const body = await readJson(req);
+          const accountId = requireString(body.accountId, "accountId", 1, 64);
+          if (!session.accounts.some((account) => account.id === accountId)) {
+            throw new HttpError(400, "That account is not accessible with the validated credentials.");
+          }
+          session.accountId = accountId;
+          sendJson(res, 200, { selectedAccountId: accountId });
+          return;
+        }
+        case "/api/cloudflare/clear": {
+          if (req.method !== "POST") throw new HttpError(405, "Method not allowed.");
+          if (!session) throw new HttpError(401, "A setup session is required.");
+          clearSessionCredentials(session);
+          sendJson(res, 200, { ok: true });
           return;
         }
         case "/api/plan": {
@@ -348,7 +405,7 @@ export async function startSetupServer(options: SetupServerOptions): Promise<Run
           if (!isEnvironmentName(environment)) {
             throw new HttpError(400, 'Environment must be "development", "staging", or "production".');
           }
-          const result = await backend.plan(environment);
+          const result = await backend.plan(environment, sessionContext(session));
           sendJson(res, 200, result);
           return;
         }
@@ -372,10 +429,14 @@ export async function startSetupServer(options: SetupServerOptions): Promise<Run
             requireString(record.name, "administrator.name", 1, 120);
             requireString(record.password, "administrator.password", 12, 512);
           }
-          const outcome = await backend.deploy(environment, {
-            confirmation: "DEPLOY",
-            confirmDestructive: body.confirmDestructive === true,
-          });
+          const outcome = await backend.deploy(
+            environment,
+            {
+              confirmation: "DEPLOY",
+              confirmDestructive: body.confirmDestructive === true,
+            },
+            sessionContext(session),
+          );
           sendJson(res, 200, {
             ...outcome,
             administratorProvisioning: "not-implemented",
@@ -435,6 +496,7 @@ export async function startSetupServer(options: SetupServerOptions): Promise<Run
     port: boundPort,
     close: () =>
       new Promise<void>((resolvePromise) => {
+        sessions.clear();
         server.closeAllConnections?.();
         server.close(() => resolvePromise());
       }),

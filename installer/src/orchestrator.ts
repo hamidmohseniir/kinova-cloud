@@ -1,11 +1,9 @@
 import {
   applyPlan,
-  CloudflareApi,
-  CloudflareProvider,
-  CloudflareProvisioner,
-  WranglerWorkerDeployer,
   redactError,
+  credentialSecret,
   type ApplyResult,
+  type CloudflareCredentials,
   type DiagnosticsReport,
   type Inventory,
   type Provisioner,
@@ -27,7 +25,7 @@ import { FileStateStore, type DeploymentRecord } from "./state.js";
 import { stateDir } from "./paths.js";
 
 export interface ProviderFacade {
-  diagnose(): Promise<DiagnosticsReport>;
+  diagnose(preferredAccountId?: string): Promise<DiagnosticsReport>;
   discoverAccount(preferredAccountId?: string): Promise<{ id: string; name: string }>;
   inventory(accountId: string): Promise<Inventory>;
 }
@@ -38,16 +36,21 @@ export interface ProviderBundle {
 }
 
 export type BundleFactory = (
-  token: string,
+  credentials: CloudflareCredentials,
   manifest: Manifest,
   environmentName: EnvironmentName,
 ) => ProviderBundle;
+
+export interface CloudflareContext {
+  credentials?: CloudflareCredentials;
+  selectedAccountId?: string;
+}
 
 export interface OrchestratorDeps {
   repoRoot: string;
   manifestPath: string;
   installerVersion: string;
-  createDiagnostics: (token: string) => ProviderFacade;
+  createDiagnostics: (credentials: CloudflareCredentials) => ProviderFacade;
   createBundle: BundleFactory;
   preferredAccountId?: string;
   fetchImpl?: typeof fetch;
@@ -72,7 +75,7 @@ export interface DeployFailure {
   code:
     | "validation-failed"
     | "confirmation-required"
-    | "token-required"
+    | "credentials-required"
     | "plan-blocked"
     | "confirmation-required-destructive"
     | "action-failed"
@@ -99,13 +102,16 @@ function firstError(issues: ValidationIssue[]): string {
 export class SetupOrchestrator {
   readonly #deps: OrchestratorDeps;
   readonly #state: FileStateStore;
-  #token: string | undefined;
-  #accountId: string | undefined;
+  readonly #preferredAccountId: string | undefined;
 
   constructor(deps: OrchestratorDeps) {
     this.#deps = deps;
-    this.#accountId = deps.preferredAccountId?.trim() || undefined;
+    this.#preferredAccountId = deps.preferredAccountId?.trim() || undefined;
     this.#state = deps.stateStore ?? new FileStateStore(stateDir(deps.repoRoot));
+  }
+
+  #redact(error: unknown, credentials: CloudflareCredentials | undefined): string {
+    return redactError(error, credentialSecret(credentials));
   }
 
   async #load(): Promise<{
@@ -162,32 +168,26 @@ export class SetupOrchestrator {
     };
   }
 
-  async validateCloudflare(token: string): Promise<DiagnosticsReport> {
-    const report = await this.#deps.createDiagnostics(token).diagnose();
-    if (report.tokenValid) {
-      this.#token = token;
-      if (!this.#accountId && report.accounts.length === 1) {
-        this.#accountId = report.accounts[0]!.account.id;
-      }
-    }
-    return report;
+  async validateCloudflare(credentials: CloudflareCredentials): Promise<DiagnosticsReport> {
+    return this.#deps.createDiagnostics(credentials).diagnose(this.#preferredAccountId);
   }
 
-  hasToken(): boolean {
-    return this.#token !== undefined;
-  }
-
-  async plan(environmentName: EnvironmentName): Promise<PlanResult> {
+  async plan(
+    environmentName: EnvironmentName,
+    context: CloudflareContext = {},
+  ): Promise<PlanResult> {
     const loaded = await this.#load();
     if (!loaded.validation.ok || !loaded.manifest) {
       return { validation: loaded.validation, plan: null };
     }
 
     let observed = emptyObservedState();
-    if (this.#token) {
+    if (context.credentials) {
       try {
-        const bundle = this.#deps.createBundle(this.#token, loaded.manifest, environmentName);
-        const account = await bundle.provider.discoverAccount(this.#accountId);
+        const bundle = this.#deps.createBundle(context.credentials, loaded.manifest, environmentName);
+        const account = await bundle.provider.discoverAccount(
+          context.selectedAccountId ?? this.#preferredAccountId,
+        );
         const inventory = await bundle.provider.inventory(account.id);
         observed = {
           databases: inventory.databases,
@@ -199,7 +199,7 @@ export class SetupOrchestrator {
         return {
           validation: loaded.validation,
           plan: null,
-          error: redactError(error, this.#token),
+          error: this.#redact(error, context.credentials),
         };
       }
     }
@@ -213,6 +213,7 @@ export class SetupOrchestrator {
   async deploy(
     environmentName: EnvironmentName,
     options: { confirmation: string; confirmDestructive: boolean },
+    context: CloudflareContext = {},
   ): Promise<DeployOutcome> {
     const loaded = await this.#load();
     const base = { validation: loaded.validation, health: [] as HealthCheckResult[] };
@@ -238,22 +239,24 @@ export class SetupOrchestrator {
       };
     }
 
-    if (!this.#token) {
+    if (!context.credentials) {
       return {
         ...base,
         ok: false,
         status: "failed",
         failure: {
-          code: "token-required",
-          message: "Validate a Cloudflare API token before deploying.",
+          code: "credentials-required",
+          message: "Validate Cloudflare credentials before deploying.",
         },
       };
     }
 
     const manifest = loaded.manifest;
     try {
-      const bundle = this.#deps.createBundle(this.#token, manifest, environmentName);
-      const account = await bundle.provider.discoverAccount(this.#accountId);
+      const bundle = this.#deps.createBundle(context.credentials, manifest, environmentName);
+      const account = await bundle.provider.discoverAccount(
+        context.selectedAccountId ?? this.#preferredAccountId,
+      );
       const inventory = await bundle.provider.inventory(account.id);
       const plan = planDeployment(manifest, environmentName, {
         databases: inventory.databases,
@@ -333,7 +336,7 @@ export class SetupOrchestrator {
         status: "failed",
         failure: {
           code: "deployment-error",
-          message: redactError(error, this.#token),
+          message: this.#redact(error, context.credentials),
         },
       };
     }

@@ -3,19 +3,24 @@ import {
   CloudflareProvider,
   CloudflareProvisioner,
   WranglerWorkerDeployer,
+  type CloudflareCredentials,
 } from "@kinova/cloudflare";
 import type { Manifest } from "@kinova/manifest";
 import type { BundleFactory, ProviderBundle, ProviderFacade } from "./orchestrator.js";
 import { stateDir } from "./paths.js";
 
-export function createLiveDiagnostics(token: string): ProviderFacade {
-  return new CloudflareProvider(new CloudflareApi({ token }));
+export function createLiveDiagnostics(credentials: CloudflareCredentials): ProviderFacade {
+  return new CloudflareProvider(new CloudflareApi({ credentials }));
 }
 
 export function makeLiveBundle(packageRoot: string, stateRoot = packageRoot): BundleFactory {
   const deploymentStateDir = stateDir(stateRoot);
-  return (token: string, manifest: Manifest, environmentName): ProviderBundle => {
-    const api = new CloudflareApi({ token });
+  return (
+    credentials: CloudflareCredentials,
+    manifest: Manifest,
+    environmentName,
+  ): ProviderBundle => {
+    const api = new CloudflareApi({ credentials });
     const environment = manifest.environments[environmentName];
     const worker = environment.workers[0];
     if (!worker) {
@@ -25,7 +30,7 @@ export function makeLiveBundle(packageRoot: string, stateRoot = packageRoot): Bu
       cwd: stateRoot,
       resourceRoot: packageRoot,
       stateDir: deploymentStateDir,
-      token,
+      credentials,
       environmentName,
       environment,
       worker,

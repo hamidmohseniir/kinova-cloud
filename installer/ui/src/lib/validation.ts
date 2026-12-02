@@ -1,3 +1,19 @@
+import { copy, type Copy } from "../i18n";
+
+export type AuthMode = "apiToken" | "globalApiKey";
+
+export interface CredentialForm {
+  mode: AuthMode;
+  email: string;
+  apiKey: string;
+  token: string;
+}
+
+export interface CredentialValidation {
+  ok: boolean;
+  errors: Partial<Record<"email" | "apiKey" | "token", string>>;
+}
+
 export interface AdministratorForm {
   email: string;
   name: string;
@@ -12,38 +28,48 @@ export interface AdministratorValidation {
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function validateTokenInput(value: string): string | null {
-  const trimmed = value.trim();
-  if (trimmed.length === 0) return "Enter a scoped Cloudflare API token.";
-  if (trimmed.length < 8) return "This token is too short to be a Cloudflare API token.";
-  if (/\s/.test(trimmed)) return "A Cloudflare API token cannot contain whitespace.";
-  return null;
-}
+export function validateCredentials(
+  form: CredentialForm,
+  messages: Copy["validation"] = copy.en.validation,
+): CredentialValidation {
+  const errors: CredentialValidation["errors"] = {};
 
-export function validateAdministrator(form: AdministratorForm): AdministratorValidation {
-  const errors: AdministratorValidation["errors"] = {};
-
-  if (!EMAIL_RE.test(form.email.trim())) {
-    errors.email = "Enter a valid email address.";
-  }
-  if (form.name.trim().length < 2) {
-    errors.name = "Enter the administrator's name.";
-  }
-  if (form.password.length < 12) {
-    errors.password = "Use a password with at least 12 characters.";
-  }
-  if (form.confirmPassword !== form.password) {
-    errors.confirmPassword = "The passwords do not match.";
+  if (form.mode === "globalApiKey") {
+    const email = form.email.trim();
+    const apiKey = form.apiKey.trim();
+    if (email.length === 0) errors.email = messages.emailRequired;
+    else if (!EMAIL_RE.test(email)) errors.email = messages.emailInvalid;
+    if (apiKey.length === 0) errors.apiKey = messages.apiKeyRequired;
+    else if (apiKey.length < 8) errors.apiKey = messages.apiKeyShort;
+    else if (/\s/.test(apiKey)) errors.apiKey = messages.apiKeyWhitespace;
+  } else {
+    const token = form.token.trim();
+    if (token.length === 0) errors.token = messages.tokenRequired;
+    else if (token.length < 8) errors.token = messages.tokenShort;
+    else if (/\s/.test(token)) errors.token = messages.tokenWhitespace;
   }
 
   return { ok: Object.keys(errors).length === 0, errors };
 }
 
-export function summarizePlanActions(
-  actions: { action: string; destructive: boolean }[],
-): { total: number; destructive: number } {
-  return {
-    total: actions.length,
-    destructive: actions.filter((action) => action.destructive).length,
-  };
+export function validateAdministrator(
+  form: AdministratorForm,
+  messages: Copy["validation"] = copy.en.validation,
+): AdministratorValidation {
+  const errors: AdministratorValidation["errors"] = {};
+
+  if (!EMAIL_RE.test(form.email.trim())) {
+    errors.email = messages.adminEmail;
+  }
+  if (form.name.trim().length < 2) {
+    errors.name = messages.adminName;
+  }
+  if (form.password.length < 12) {
+    errors.password = messages.adminPassword;
+  }
+  if (form.confirmPassword !== form.password) {
+    errors.confirmPassword = messages.adminConfirm;
+  }
+
+  return { ok: Object.keys(errors).length === 0, errors };
 }

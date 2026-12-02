@@ -3,7 +3,6 @@ import {
   canApplyPlan,
   isDeployConfirmation,
   nextStep,
-  planHeadline,
   previousStep,
   progressPercent,
   STEP_IDS,
@@ -31,16 +30,9 @@ describe("flow", () => {
     expect(isDeployConfirmation("DEPLOY NOW")).toBe(false);
   });
 
-  it("summarizes plans", () => {
-    const plan = {
-      blocked: false,
-      requiresConfirmation: false,
-      summary: { create: 2, update: 1, reuse: 0, skip: 0, blocked: 0 },
-      actions: [{ action: "create" }, { action: "create" }, { action: "update" }],
-    };
-    expect(planHeadline(plan)).toBe("2 create · 1 update · 0 reuse · 0 skip · 0 blocked");
-    expect(canApplyPlan(plan)).toBe(true);
-    expect(canApplyPlan({ ...plan, blocked: true })).toBe(false);
+  it("only applies unblocked plans", () => {
+    expect(canApplyPlan({ blocked: false })).toBe(true);
+    expect(canApplyPlan({ blocked: true })).toBe(false);
     expect(canApplyPlan(null)).toBe(false);
   });
 });

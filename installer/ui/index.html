@@ -5,6 +5,24 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
     <title>Kinova Setup</title>
+    <script>
+      (function () {
+        try {
+          var stored = window.localStorage.getItem("kinova.language");
+          var language =
+            stored === "fa" || stored === "en"
+              ? stored
+              : (navigator.language || "").toLowerCase().indexOf("fa") === 0
+                ? "fa"
+                : "en";
+          document.documentElement.lang = language;
+          document.documentElement.dir = language === "fa" ? "rtl" : "ltr";
+        } catch (error) {
+          document.documentElement.lang = "en";
+          document.documentElement.dir = "ltr";
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

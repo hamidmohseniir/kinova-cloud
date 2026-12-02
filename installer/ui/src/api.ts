@@ -1,4 +1,5 @@
 import type {
+  CloudflareCredentials,
   DeployOutcome,
   DeploymentRecord,
   DiagnosticsReport,
@@ -76,8 +77,16 @@ export const api = {
     return request("/api/environment", "GET");
   },
 
-  async validateCloudflare(token: string): Promise<DiagnosticsReport> {
-    return request("/api/cloudflare/validate", "POST", { token });
+  async validateCloudflare(credentials: CloudflareCredentials): Promise<DiagnosticsReport> {
+    return request("/api/cloudflare/validate", "POST", credentials);
+  },
+
+  async selectCloudflareAccount(accountId: string): Promise<{ selectedAccountId: string }> {
+    return request("/api/cloudflare/account", "POST", { accountId });
+  },
+
+  async clearCloudflare(): Promise<{ ok: boolean }> {
+    return request("/api/cloudflare/clear", "POST", {});
   },
 
   async plan(environment: EnvironmentName): Promise<PlanResult> {

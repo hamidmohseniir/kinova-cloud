@@ -3,7 +3,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { Environment, WorkerComponent } from "@kinova/manifest";
-import { WranglerWorkerDeployer, type ProcessRunner, type ResourceLookup } from "./wrangler.js";
+import {
+  buildCloudflareEnv,
+  WranglerWorkerDeployer,
+  type ProcessRunner,
+  type ResourceLookup,
+} from "./wrangler.js";
 
 const TOKEN = "AbCdEfGhIjKlMnOpQrStUvWxYz0123456789ABCD";
 
@@ -62,7 +67,7 @@ describe("WranglerWorkerDeployer", () => {
       const deployer = new WranglerWorkerDeployer({
         cwd: stateDir,
         stateDir,
-        token: TOKEN,
+        credentials: { mode: "apiToken", token: TOKEN },
         environmentName: "development",
         environment,
         worker,
@@ -100,13 +105,42 @@ describe("WranglerWorkerDeployer", () => {
     }
   });
 
+  it("uses Global API Key environment variables without passing the key as a token", () => {
+    const env = buildCloudflareEnv(
+      {
+        PATH: "/bin",
+        CLOUDFLARE_API_TOKEN: "previous-token",
+        CF_API_KEY: "previous-key",
+        CLOUDFLARE_EMAIL: "previous@example.test",
+      },
+      { mode: "globalApiKey", email: "owner@example.test", apiKey: "GlobalKeyAbCdEf" },
+      "acc-1",
+    );
+    expect(env.CLOUDFLARE_API_KEY).toBe("GlobalKeyAbCdEf");
+    expect(env.CLOUDFLARE_EMAIL).toBe("owner@example.test");
+    expect(env.CLOUDFLARE_API_TOKEN).toBeUndefined();
+    expect(env.CF_API_KEY).toBeUndefined();
+    expect(env.CLOUDFLARE_ACCOUNT_ID).toBe("acc-1");
+  });
+
+  it("removes inherited Global API Key variables when using an API token", () => {
+    const env = buildCloudflareEnv(
+      { CLOUDFLARE_API_KEY: "old", CLOUDFLARE_EMAIL: "old@example.test" },
+      { mode: "apiToken", token: TOKEN },
+      "acc-1",
+    );
+    expect(env.CLOUDFLARE_API_TOKEN).toBe(TOKEN);
+    expect(env.CLOUDFLARE_API_KEY).toBeUndefined();
+    expect(env.CLOUDFLARE_EMAIL).toBeUndefined();
+  });
+
   it("fails when a referenced database cannot be resolved", async () => {
     const stateDir = await mkdtemp(join(tmpdir(), "kinova-wrangler-"));
     try {
       const deployer = new WranglerWorkerDeployer({
         cwd: stateDir,
         stateDir,
-        token: TOKEN,
+        credentials: { mode: "apiToken", token: TOKEN },
         environmentName: "development",
         environment,
         worker,
@@ -127,7 +161,7 @@ describe("WranglerWorkerDeployer", () => {
       const deployer = new WranglerWorkerDeployer({
         cwd: stateDir,
         stateDir,
-        token: TOKEN,
+        credentials: { mode: "apiToken", token: TOKEN },
         environmentName: "development",
         environment,
         worker,

@@ -2,16 +2,36 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { DiagnosticsReport } from "@kinova/cloudflare";
+import type { CloudflareCredentials, DiagnosticsReport } from "@kinova/cloudflare";
 import { startSetupServer, type RunningSetupServer, type SetupBackend } from "./server.js";
-import type { DeployOutcome, PlanResult } from "./orchestrator.js";
+import type { CloudflareContext, DeployOutcome, PlanResult } from "./orchestrator.js";
 
 const report: DiagnosticsReport = {
-  tokenValid: true,
-  tokenStatus: "active",
+  authMode: "apiToken",
+  credentialsValid: true,
+  credentialStatus: "active",
   accounts: [
     {
       account: { id: "account-1", name: "Test Account" },
+      permissions: [{ scope: "D1:Read", ok: true, message: "Access confirmed." }],
+    },
+  ],
+  selectedAccountId: "account-1",
+  problems: [],
+};
+
+const multiAccountReport: DiagnosticsReport = {
+  authMode: "globalApiKey",
+  credentialsValid: true,
+  credentialStatus: "active",
+  identity: { id: "user-1", email: "owner@example.test" },
+  accounts: [
+    {
+      account: { id: "account-1", name: "One" },
+      permissions: [{ scope: "D1:Read", ok: true, message: "Access confirmed." }],
+    },
+    {
+      account: { id: "account-2", name: "Two" },
       permissions: [{ scope: "D1:Read", ok: true, message: "Access confirmed." }],
     },
   ],
@@ -43,14 +63,20 @@ const deployOutcome: DeployOutcome = {
   status: "failed",
   validation: planResult.validation,
   health: [],
-  failure: { code: "token-required", message: "Validate a Cloudflare API token before deploying." },
+  failure: { code: "credentials-required", message: "Validate Cloudflare credentials before deploying." },
 };
 
+let activeReport = report;
+let lastCredentials: CloudflareCredentials | undefined;
+let lastPlanContext: CloudflareContext | undefined;
+
 const backend: SetupBackend = {
-  async validateCloudflare() {
-    return report;
+  async validateCloudflare(credentials) {
+    lastCredentials = credentials;
+    return activeReport;
   },
-  async plan() {
+  async plan(_environment, context) {
+    lastPlanContext = context;
     return planResult;
   },
   async deploy() {
@@ -109,6 +135,8 @@ function post(path: string, session: Session, body: unknown, extra: Record<strin
   });
 }
 
+const tokenBody = { mode: "apiToken", token: "cf_test_token_123456" };
+
 beforeAll(async () => {
   const uiDir = await mkdtemp(join(tmpdir(), "kinova-ui-"));
   await mkdir(uiDir, { recursive: true });
@@ -148,7 +176,7 @@ describe("setup server security", () => {
         origin,
         "x-kinova-csrf": session.csrf,
       },
-      body: JSON.stringify({ token: "cf_test_token_123456" }),
+      body: JSON.stringify(tokenBody),
     });
     expect(response.status).toBe(401);
   });
@@ -158,11 +186,11 @@ describe("setup server security", () => {
     const missing = await fetch(`${origin}/api/cloudflare/validate`, {
       method: "POST",
       headers: { "content-type": "application/json", origin, cookie: session.cookie },
-      body: JSON.stringify({ token: "cf_test_token_123456" }),
+      body: JSON.stringify(tokenBody),
     });
     expect(missing.status).toBe(403);
 
-    const wrong = await post("/api/cloudflare/validate", session, { token: "cf_test_token_123456" }, {
+    const wrong = await post("/api/cloudflare/validate", session, tokenBody, {
       "x-kinova-csrf": "wrong-token",
     });
     expect(wrong.status).toBe(403);
@@ -178,21 +206,94 @@ describe("setup server security", () => {
         cookie: session.cookie,
         "x-kinova-csrf": session.csrf,
       },
-      body: JSON.stringify({ token: "cf_test_token_123456" }),
+      body: JSON.stringify(tokenBody),
     });
     expect(response.status).toBe(403);
   });
 
-  it("validates a token without echoing it back", async () => {
+  it("validates an API token without echoing it back", async () => {
+    activeReport = report;
     const session = await openSession();
     const token = "cf_super_secret_token_1234567890";
-    const response = await post("/api/cloudflare/validate", session, { token });
+    const response = await post("/api/cloudflare/validate", session, {
+      mode: "apiToken",
+      token,
+    });
     expect(response.status).toBe(200);
     const text = await response.text();
     expect(text).not.toContain(token);
     const payload = JSON.parse(text) as DiagnosticsReport;
-    expect(payload.tokenValid).toBe(true);
+    expect(payload.credentialsValid).toBe(true);
     expect(payload.accounts[0]?.account.id).toBe("account-1");
+  });
+
+  it("accepts a Global API Key without treating it as a bearer token", async () => {
+    activeReport = report;
+    const session = await openSession();
+    const apiKey = "GlobalApiKeySuperSecret1234567890";
+    const response = await post("/api/cloudflare/validate", session, {
+      mode: "globalApiKey",
+      email: "owner@example.test",
+      apiKey,
+    });
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(text).not.toContain(apiKey);
+    expect(lastCredentials).toEqual({
+      mode: "globalApiKey",
+      email: "owner@example.test",
+      apiKey,
+    });
+  });
+
+  it("rejects unknown authentication modes", async () => {
+    const session = await openSession();
+    const response = await post("/api/cloudflare/validate", session, { mode: "password" });
+    expect(response.status).toBe(400);
+  });
+
+  it("requires an explicit account choice when several accounts are accessible", async () => {
+    activeReport = multiAccountReport;
+    const session = await openSession();
+    const validated = await post("/api/cloudflare/validate", session, {
+      mode: "globalApiKey",
+      email: "owner@example.test",
+      apiKey: "GlobalApiKeySuperSecret1234567890",
+    });
+    expect(validated.status).toBe(200);
+
+    const selected = await post("/api/cloudflare/account", session, { accountId: "account-2" });
+    expect(selected.status).toBe(200);
+    expect(await selected.json()).toEqual({ selectedAccountId: "account-2" });
+
+    const unknown = await post("/api/cloudflare/account", session, { accountId: "account-9" });
+    expect(unknown.status).toBe(400);
+  });
+
+  it("passes session credentials and the selected account to plan", async () => {
+    activeReport = multiAccountReport;
+    const session = await openSession();
+    await post("/api/cloudflare/validate", session, {
+      mode: "globalApiKey",
+      email: "owner@example.test",
+      apiKey: "GlobalApiKeySuperSecret1234567890",
+    });
+    await post("/api/cloudflare/account", session, { accountId: "account-2" });
+    const response = await post("/api/plan", session, { environment: "development" });
+    expect(response.status).toBe(200);
+    expect(lastPlanContext?.selectedAccountId).toBe("account-2");
+    expect(lastPlanContext?.credentials?.mode).toBe("globalApiKey");
+  });
+
+  it("clears credentials from the session", async () => {
+    activeReport = report;
+    const session = await openSession();
+    await post("/api/cloudflare/validate", session, tokenBody);
+    const cleared = await post("/api/cloudflare/clear", session, {});
+    expect(cleared.status).toBe(200);
+
+    await post("/api/plan", session, { environment: "development" });
+    expect(lastPlanContext?.credentials).toBeUndefined();
   });
 
   it("requires an explicit DEPLOY confirmation", async () => {

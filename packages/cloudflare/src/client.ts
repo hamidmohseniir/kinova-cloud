@@ -8,9 +8,26 @@ export interface CloudflareAccount {
   name: string;
 }
 
-export interface TokenVerification {
+export type CloudflareAuthMode = "apiToken" | "globalApiKey";
+
+export interface ApiTokenCredentials {
+  mode: "apiToken";
+  token: string;
+}
+
+export interface GlobalApiKeyCredentials {
+  mode: "globalApiKey";
+  email: string;
+  apiKey: string;
+}
+
+export type CloudflareCredentials = ApiTokenCredentials | GlobalApiKeyCredentials;
+
+export interface CredentialVerification {
+  mode: CloudflareAuthMode;
   id: string;
   status: string;
+  email?: string;
   expiresOn?: string;
 }
 
@@ -35,6 +52,12 @@ const envelopeSchema = z.object({
 });
 
 const accountSchema = z.object({ id: z.string(), name: z.string() });
+const userSchema = z.object({ id: z.string(), email: z.string().optional() });
+const tokenVerificationSchema = z.object({
+  id: z.string().optional(),
+  status: z.string(),
+  expires_on: z.string().optional(),
+});
 const d1Schema = z.object({ uuid: z.string(), name: z.string() });
 const bucketSchema = z.object({ name: z.string() });
 const workerSchema = z.object({ id: z.string(), modified_on: z.string().optional() });
@@ -54,11 +77,35 @@ export class CloudflareApiError extends Error {
 }
 
 export interface CloudflareApiOptions {
-  token: string;
+  credentials: CloudflareCredentials;
   fetchImpl?: FetchLike;
   baseUrl?: string;
   timeoutMs?: number;
   userAgent?: string;
+}
+
+function normalizeCredentials(credentials: CloudflareCredentials): CloudflareCredentials {
+  if (credentials.mode === "apiToken") {
+    const token = credentials.token.trim();
+    if (token.length < 8) {
+      throw new Error("A Cloudflare API token is required.");
+    }
+    return { mode: "apiToken", token };
+  }
+  const email = credentials.email.trim();
+  const apiKey = credentials.apiKey.trim();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    throw new Error("A valid Cloudflare account email is required for a Global API Key.");
+  }
+  if (apiKey.length < 8) {
+    throw new Error("A Cloudflare Global API Key is required.");
+  }
+  return { mode: "globalApiKey", email, apiKey };
+}
+
+export function credentialSecret(credentials: CloudflareCredentials | undefined): string | undefined {
+  if (!credentials) return undefined;
+  return credentials.mode === "apiToken" ? credentials.token : credentials.apiKey;
 }
 
 function extractArray(result: unknown, key: string): unknown[] | null {
@@ -71,21 +118,36 @@ function extractArray(result: unknown, key: string): unknown[] | null {
 }
 
 export class CloudflareApi {
-  readonly #token: string;
+  readonly #credentials: CloudflareCredentials;
   readonly #fetchImpl: FetchLike;
   readonly #baseUrl: string;
   readonly #timeoutMs: number;
   readonly #userAgent: string;
 
   constructor(options: CloudflareApiOptions) {
-    if (!options.token || options.token.trim().length < 8) {
-      throw new Error("A Cloudflare API token is required.");
-    }
-    this.#token = options.token.trim();
+    this.#credentials = normalizeCredentials(options.credentials);
     this.#fetchImpl = options.fetchImpl ?? fetch;
     this.#baseUrl = (options.baseUrl ?? "https://api.cloudflare.com").replace(/\/$/, "");
     this.#timeoutMs = options.timeoutMs ?? 15_000;
     this.#userAgent = options.userAgent ?? "kinova-cloud-installer/0.1";
+  }
+
+  get authMode(): CloudflareAuthMode {
+    return this.#credentials.mode;
+  }
+
+  redact(text: string): string {
+    return redactSecret(text, credentialSecret(this.#credentials));
+  }
+
+  #authHeaders(): Record<string, string> {
+    if (this.#credentials.mode === "apiToken") {
+      return { authorization: `Bearer ${this.#credentials.token}` };
+    }
+    return {
+      "x-auth-email": this.#credentials.email,
+      "x-auth-key": this.#credentials.apiKey,
+    };
   }
 
   async request<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
@@ -96,7 +158,7 @@ export class CloudflareApi {
       response = await this.#fetchImpl(`${this.#baseUrl}/client/v4${path}`, {
         method,
         headers: {
-          authorization: `Bearer ${this.#token}`,
+          ...this.#authHeaders(),
           accept: "application/json",
           "content-type": "application/json",
           "user-agent": this.#userAgent,
@@ -130,10 +192,10 @@ export class CloudflareApi {
         : "";
       const rawMessage = messages || `Cloudflare API returned HTTP ${response.status}.`;
       throw new CloudflareApiError(
-        redactSecret(rawMessage, this.#token),
+        redactSecret(rawMessage, credentialSecret(this.#credentials)),
         response.status,
         envelope.success ? envelope.data.errors?.[0]?.code : undefined,
-        redactSecret(messages, this.#token),
+        redactSecret(messages, credentialSecret(this.#credentials)),
       );
     }
     if (!envelope.success) {
@@ -142,11 +204,21 @@ export class CloudflareApi {
     return envelope.data.result as T;
   }
 
-  async verifyToken(): Promise<TokenVerification> {
+  async verifyCredentials(): Promise<CredentialVerification> {
+    if (this.#credentials.mode === "globalApiKey") {
+      const user = await this.verifyGlobalApiKey();
+      return { mode: "globalApiKey", ...user };
+    }
+    const verification = await this.verifyToken();
+    return { mode: "apiToken", ...verification };
+  }
+
+  async verifyToken(): Promise<Omit<CredentialVerification, "mode">> {
+    if (this.#credentials.mode !== "apiToken") {
+      throw new Error("API token verification requires API token authentication.");
+    }
     const result = await this.request<unknown>("GET", "/user/tokens/verify");
-    const parsed = z
-      .object({ id: z.string().optional(), status: z.string(), expires_on: z.string().optional() })
-      .safeParse(result);
+    const parsed = tokenVerificationSchema.safeParse(result);
     if (!parsed.success) {
       throw new CloudflareApiError("Unexpected token verification response.", 200);
     }
@@ -154,6 +226,22 @@ export class CloudflareApi {
       id: parsed.data.id ?? "",
       status: parsed.data.status,
       ...(parsed.data.expires_on ? { expiresOn: parsed.data.expires_on } : {}),
+    };
+  }
+
+  async verifyGlobalApiKey(): Promise<Omit<CredentialVerification, "mode">> {
+    if (this.#credentials.mode !== "globalApiKey") {
+      throw new Error("Global API Key verification requires Global API Key authentication.");
+    }
+    const result = await this.request<unknown>("GET", "/user");
+    const parsed = userSchema.safeParse(result);
+    if (!parsed.success) {
+      throw new CloudflareApiError("Unexpected user verification response.", 200);
+    }
+    return {
+      id: parsed.data.id,
+      status: "active",
+      ...(parsed.data.email ? { email: parsed.data.email } : {}),
     };
   }
 
