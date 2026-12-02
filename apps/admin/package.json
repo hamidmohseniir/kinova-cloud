@@ -1,0 +1,20 @@
+{
+  "name": "@kinova/admin",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Kinova family messenger administration dashboard (frontend prototype with mock data).",
+  "scripts": {
+    "dev": "vite --config vite.config.ts",
+    "build": "tsc --noEmit -p tsconfig.json && vite build --config vite.config.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "8.4.0"
+  }
+}

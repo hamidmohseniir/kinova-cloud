@@ -60,7 +60,8 @@
   "workspaces": [
     "packages/*",
     "services/*",
-    "installer"
+    "installer",
+    "apps/*"
   ],
   "engines": {
     "node": ">=24.0.0",
@@ -70,7 +71,9 @@
     "check": "npm run check:docs",
     "check:docs": "node scripts/check-docs.mjs",
     "typecheck": "tsc -b",
-    "build": "npm run build -w @kinova/installer && npm run typecheck && npm run build:cli",
+    "build": "npm run build -w @kinova/installer && npm run build -w @kinova/admin && npm run typecheck && npm run build:cli",
+    "build:admin": "npm run build -w @kinova/admin",
+    "dev:admin": "npm run dev -w @kinova/admin",
     "build:cli": "node scripts/build-cli.mjs",
     "test": "vitest run",
     "test:watch": "vitest",
