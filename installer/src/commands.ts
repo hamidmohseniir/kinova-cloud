@@ -107,7 +107,7 @@ export async function probeKinovaInstaller(
 const HELP = `Kinova bootstrap installer
 
 Usage: kinova <command> [options]
-       npx kinova install
+       npx kinova-cloud install
 
 Commands:
   install                     Start the local graphical installer (default port 4317)

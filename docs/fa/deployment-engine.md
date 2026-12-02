@@ -4,7 +4,7 @@
 
 > **وضعیت: فاز ۱ — در این نسخه‌ی مخزن پیاده‌سازی شده است، اما آماده‌ی محیط عملیاتی نیست.**
 >
-> نصب‌کننده، اعتبارسنجی مانیفست، برنامه‌ریز قطعی، لایه‌ی Cloudflare، Worker حداقلی `core-api` و بسته‌ی آماده‌ی انتشار `kinova` در npm وجود دارند و با تست‌های خودکاری پوشش داده شده‌اند که از پاسخ‌های ساختگی Cloudflare استفاده می‌کنند. این اجزا **در برابر یک حساب واقعی Cloudflare از این محیط توسعه اجرا نشده‌اند**. بسته‌ی npm **منتشر نشده**، بنابراین `npx kinova` هنوز از رجیستری عمومی قابل دریافت نیست. هنوز از این ابزار برای استقرار واقعی خانواده استفاده نکنید.
+> نصب‌کننده، اعتبارسنجی مانیفست، برنامه‌ریز قطعی، لایه‌ی Cloudflare، Worker حداقلی `core-api` و بسته‌ی آماده‌ی انتشار `kinova-cloud` در npm وجود دارند و با تست‌های خودکاری پوشش داده شده‌اند که از پاسخ‌های ساختگی Cloudflare استفاده می‌کنند. این اجزا **در برابر یک حساب واقعی Cloudflare از این محیط توسعه اجرا نشده‌اند**. بسته‌ی npm **منتشر نشده**، بنابراین `npx kinova-cloud` هنوز از رجیستری عمومی قابل دریافت نیست. هنوز از این ابزار برای استقرار واقعی خانواده استفاده نکنید.
 
 - [English](../en/deployment-engine.md)
 
@@ -19,7 +19,7 @@
 | ساخت پایگاه‌داده‌ی D1 و باکت خصوصی R2 | مسیر کد پیاده‌سازی‌شده؛ **روی حساب واقعی اجرا نشده** |
 | استقرار Worker با Wrangler | مسیر کد پیاده‌سازی‌شده؛ **روی حساب واقعی اجرا نشده** |
 | جریان راه‌اندازی گرافیکی روی loopback با تأیید صریح | پیاده‌سازی‌شده و به‌صورت محلی اجرا شده |
-| بسته‌ی npm آماده‌ی انتشار `kinova` با CLI و رابط راه‌اندازی بسته‌بندی‌شده | پیاده‌سازی‌شده؛ منتشر نشده |
+| بسته‌ی npm آماده‌ی انتشار `kinova-cloud` با CLI و رابط راه‌اندازی بسته‌بندی‌شده | پیاده‌سازی‌شده؛ منتشر نشده |
 | Worker حداقلی `core-api` (`/health`، `/ready`، `/version`) | پیاده‌سازی و تست واحد شده |
 | بررسی فقط‌خواندنی به‌روزرسانی از GitHub Releases | پیاده‌سازی و تست واحد شده |
 | اجراکننده‌ی خودکار به‌روزرسانی | **پیاده‌سازی نشده** — [به‌روزرسانی و اجرا](updates-and-execution.md) را ببینید |
@@ -51,11 +51,11 @@ npm run pack:check   # npm pack --dry-run؛ بررسی فهرست فایل‌ه�
 ## نصب‌کننده‌ی گرافیکی
 
 ```bash
-npx kinova install                        # پس از انتشار بسته توسط نگه‌دارنده
+npx kinova-cloud install                        # پس از انتشار بسته توسط نگه‌دارنده
 npm run build && npm run kinova -- install   # از یک نسخه‌ی محلی مخزن
 ```
 
-روش جایگزین با tarball (`npx --yes --package ./kinova-0.1.0.tgz kinova install`) در [نمای کلی نصب](installation-overview.md) آمده است.
+روش جایگزین با tarball (`npx --yes --package ./kinova-cloud-0.1.0.tgz kinova install`) در [نمای کلی نصب](installation-overview.md) آمده است.
 
 پیش‌فرض‌ها:
 
@@ -96,16 +96,16 @@ npm run build && npm run kinova -- install   # از یک نسخه‌ی محلی 
 پس از انتشار بسته:
 
 ```bash
-npx kinova --help
-npx kinova --version
-npx kinova doctor
-npx kinova validate
-npx kinova plan [--env development|staging|production] [--json]
-npx kinova status [--json]
-npx kinova update-check
+npx kinova-cloud --help
+npx kinova-cloud --version
+npx kinova-cloud doctor
+npx kinova-cloud validate
+npx kinova-cloud plan [--env development|staging|production] [--json]
+npx kinova-cloud status [--json]
+npx kinova-cloud update-check
 ```
 
-از یک نسخه‌ی محلی مخزن، `npx kinova` را با `npm run kinova --` جایگزین کنید.
+از یک نسخه‌ی محلی مخزن، `npx kinova-cloud` را با `npm run kinova --` جایگزین کنید.
 
 - کدهای خروج: `0` موفقیت، `1` شکست بررسی یا عملیات، `2` استفاده‌ی نامعتبر (دستور یا گزینه‌ی ناشناخته، نبود مقدار پرچم، آرگومان اضافی).
 - `--version`/`-v` نسخه‌ی بسته را چاپ می‌کند، حتی وقتی همراه یک دستور بیاید.

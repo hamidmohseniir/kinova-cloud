@@ -67,7 +67,7 @@ describe("CLI", () => {
     const code = await runCli(["--help"], runtime);
     expect(code).toBe(0);
     expect(out.join("\n")).toContain("Kinova bootstrap installer");
-    expect(out.join("\n")).toContain("npx kinova install");
+    expect(out.join("\n")).toContain("npx kinova-cloud install");
   });
 
   it("rejects unknown commands with exit code 2", async () => {

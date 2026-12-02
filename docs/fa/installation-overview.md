@@ -2,7 +2,7 @@
 
 # نمای کلی نصب
 
-> **وضعیت: فاز ۱ — بسته‌ی npm با نام `kinova` آماده و قابل‌انتشار است، اما منتشر نشده.** تا زمانی که یک نگه‌دارنده‌ی مجاز آن را منتشر نکند، `npx kinova` از رجیستری عمومی قابل دریافت نیست. فراهم‌سازی واقعی Cloudflare در این محیط توسعه روی حساب زنده اجرا نشده است.
+> **وضعیت: فاز ۱ — بسته‌ی npm با نام `kinova-cloud` آماده و قابل‌انتشار است، اما منتشر نشده.** تا زمانی که یک نگه‌دارنده‌ی مجاز آن را منتشر نکند، `npx kinova-cloud` از رجیستری عمومی قابل دریافت نیست. فراهم‌سازی واقعی Cloudflare در این محیط توسعه روی حساب زنده اجرا نشده است.
 
 - [English](../en/installation-overview.md)
 
@@ -27,10 +27,10 @@ npm run kinova -- install
 npm ci
 npm run build
 npm pack
-npx --yes --package ./kinova-0.1.0.tgz kinova install
+npx --yes --package ./kinova-cloud-0.1.0.tgz kinova install
 ```
 
-پس از انتشار توسط نگه‌دارنده، `npx kinova install` نقطه‌ی ورود یک‌دستوری مورد نظر است. CLI از جلسه‌ی تکراری نصب‌کننده روی همان پورت جلوگیری می‌کند، تعارض پورت را گزارش می‌دهد و با Ctrl+C سرور loopback را می‌بندد.
+پس از انتشار توسط نگه‌دارنده، `npx kinova-cloud install` نقطه‌ی ورود یک‌دستوری مورد نظر است. این دستور به انتخاب خودکار تنها اجرایی بسته (`kinova`) توسط npm تکیه می‌کند؛ معادل صریح آن `npx --yes --package kinova-cloud kinova install` است. CLI از جلسه‌ی تکراری نصب‌کننده روی همان پورت جلوگیری می‌کند، تعارض پورت را گزارش می‌دهد و با Ctrl+C سرور loopback را می‌بندد.
 
 ### جریان راه‌اندازی
 
@@ -50,16 +50,16 @@ npx --yes --package ./kinova-0.1.0.tgz kinova install
 پس از انتشار:
 
 ```bash
-npx kinova --help
-npx kinova --version
-npx kinova doctor
-npx kinova validate
-npx kinova plan [--env development|staging|production] [--json]
-npx kinova status [--json]
-npx kinova update-check
+npx kinova-cloud --help
+npx kinova-cloud --version
+npx kinova-cloud doctor
+npx kinova-cloud validate
+npx kinova-cloud plan [--env development|staging|production] [--json]
+npx kinova-cloud status [--json]
+npx kinova-cloud update-check
 ```
 
-از یک کلون، `npx kinova` را با `npm run kinova --` جایگزین کنید.
+از یک کلون، `npx kinova-cloud` را با `npm run kinova --` جایگزین کنید.
 
 - کدهای خروج: `0` موفقیت، `1` شکست بررسی/عملیات، `2` استفاده‌ی نامعتبر.
 - توکن به‌عنوان آرگومان خط فرمان رد می‌شود. برای برنامه‌ی زنده، `KINOVA_CLOUDFLARE_API_TOKEN` را در شل تنظیم کنید.
@@ -87,7 +87,7 @@ npx kinova update-check
 
 ## چه چیزی پیاده‌سازی نشده است
 
-- انتشار بسته‌ی آماده‌ی `kinova` در npm.
+- انتشار بسته‌ی آماده‌ی `kinova-cloud` در npm.
 - ساخت حساب مدیر، احراز هویت و عضویت خانواده.
 - مهاجرت‌ها و اسکیمای D1؛ مانیفست فعلاً نسخه‌ی اسکیمای `0` را اعلام می‌کند.
 - ساخت secretهای برنامه فراتر از نام‌های اعلام‌شده.
@@ -99,8 +99,8 @@ npx kinova update-check
 
 ## گردش‌کار انتشار (آماده‌شده، اجرانشده)
 
-بسته‌ی ریشه با نام `kinova`، ورودی `bin.kinova`، کد داخلی workspace و رابط راه‌اندازی را در `installer/dist/cli.js` بسته‌بندی می‌کند و مانیفست، سورس Worker، مستندات و مجوز را در tarball قرار می‌دهد. `npm run pack:check` فهرست فایل‌ها را بررسی می‌کند و `prepack` دارایی‌ها را دوباره می‌سازد.
+بسته‌ی ریشه با نام `kinova-cloud`، ورودی `bin.kinova`، کد داخلی workspace و رابط راه‌اندازی را در `installer/dist/cli.js` بسته‌بندی می‌کند و مانیفست، سورس Worker، مستندات و مجوز را در tarball قرار می‌دهد. `npm run pack:check` فهرست فایل‌ها را بررسی می‌کند و `prepack` دارایی‌ها را دوباره می‌سازد.
 
-یک گردش‌کار دستی/انتشار GitHub Actions برای انتشار مورد اعتماد npm از طریق OIDC گیت‌هاب و provenance آماده شده است تا نیازی به نگهداری توکن طولانی‌عمر npm نباشد. انتشار خودکار نیست و انجام نشده است. پیش از انتشار، نگه‌دارنده باید trusted publisher را در npm پیکربندی کند و مالکیت نام بسته را تأیید کند؛ رجیستری عمومی (`registry.npmjs.org`) در زمان آماده‌سازی برای `kinova` پاسخ HTTP 404 داد، اما دسترس‌بودن باید دقیقاً پیش از انتشار دوباره بررسی شود. گردش‌کار بدون توجه به mirror محلی npm، صراحتاً به `registry.npmjs.org` منتشر می‌کند. برای دامنه‌ی پیاده‌سازی‌شده، [deployment-engine.md](deployment-engine.md) را ببینید.
+یک گردش‌کار دستی/انتشار GitHub Actions برای انتشار مورد اعتماد npm از طریق OIDC گیت‌هاب و provenance آماده شده است تا نیازی به نگهداری توکن طولانی‌عمر npm نباشد. انتشار خودکار نیست و انجام نشده است. پیش از انتشار، نگه‌دارنده باید trusted publisher را در npm پیکربندی کند و مالکیت نام بسته را تأیید کند؛ رجیستری عمومی (`registry.npmjs.org`) در زمان آماده‌سازی برای نام قبلی `kinova` پاسخ HTTP 404 داد، و نام جدید `kinova-cloud` نیز باید دقیقاً پیش از انتشار بررسی شود. گردش‌کار بدون توجه به mirror محلی npm، صراحتاً به `registry.npmjs.org` منتشر می‌کند. برای دامنه‌ی پیاده‌سازی‌شده، [deployment-engine.md](deployment-engine.md) را ببینید.
 
 </div>

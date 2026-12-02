@@ -1,5 +1,5 @@
 {
-  "name": "kinova",
+  "name": "kinova-cloud",
   "version": "0.1.0",
   "description": "Kinova — private family platform: local graphical installer, Cloudflare deployment engine, and CLI.",
   "type": "module",
@@ -25,7 +25,7 @@
     "cli"
   ],
   "bin": {
-    "kinova": "./installer/bin/kinova.mjs"
+    "kinova": "installer/bin/kinova.mjs"
   },
   "files": [
     "installer/bin",

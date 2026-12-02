@@ -2,7 +2,7 @@
 
 > **Status: Phase 1 — implemented in this checkout, not production-ready.**
 >
-> The installer, manifest validation, deterministic planner, Cloudflare provider, minimal `core-api` Worker, and the publication-ready `kinova` npm package exist and are covered by automated tests that use fake Cloudflare responses. They have **not** been executed against a real Cloudflare account from this development environment. The npm package is **not published**, so plain `npx kinova` does not resolve from the public registry yet. Do not use this on a real family deployment yet.
+> The installer, manifest validation, deterministic planner, Cloudflare provider, minimal `core-api` Worker, and the publication-ready `kinova-cloud` npm package exist and are covered by automated tests that use fake Cloudflare responses. They have **not** been executed against a real Cloudflare account from this development environment. The npm package is **not published**, so plain `npx kinova-cloud` does not resolve from the public registry yet. Do not use this on a real family deployment yet.
 
 - [فارسی](../fa/deployment-engine.md)
 
@@ -17,7 +17,7 @@
 | D1 database and private R2 bucket creation | Implemented code path; **not** run against a live account |
 | Worker deployment through Wrangler | Implemented code path; **not** run against a live account |
 | Loopback graphical setup flow with explicit confirmation | Implemented and exercised locally |
-| Publishable `kinova` npm package with bundled CLI and setup UI | Implemented; not published |
+| Publishable `kinova-cloud` npm package with bundled CLI and setup UI | Implemented; not published |
 | Minimal `core-api` Worker (`/health`, `/ready`, `/version`) | Implemented and unit-tested |
 | Read-only GitHub Releases update check | Implemented and unit-tested |
 | Automatic update executor | **Not implemented** — see [updates-and-execution](updates-and-execution.md) |
@@ -49,11 +49,11 @@ The tests never call Cloudflare. They inject fake fetch implementations, fake pr
 ## Graphical installer
 
 ```bash
-npx kinova install            # after the maintainer publishes the package
+npx kinova-cloud install            # after the maintainer publishes the package
 npm run build && npm run kinova -- install   # from a checkout
 ```
 
-The tarball fallback (`npx --yes --package ./kinova-0.1.0.tgz kinova install`) is covered in [installation-overview](installation-overview.md).
+The tarball fallback (`npx --yes --package ./kinova-cloud-0.1.0.tgz kinova install`) is covered in [installation-overview](installation-overview.md).
 
 Defaults:
 
@@ -94,16 +94,16 @@ API routes are loopback-only and versioned by behavior, not by URL:
 After the package is published:
 
 ```bash
-npx kinova --help
-npx kinova --version
-npx kinova doctor
-npx kinova validate
-npx kinova plan [--env development|staging|production] [--json]
-npx kinova status [--json]
-npx kinova update-check
+npx kinova-cloud --help
+npx kinova-cloud --version
+npx kinova-cloud doctor
+npx kinova-cloud validate
+npx kinova-cloud plan [--env development|staging|production] [--json]
+npx kinova-cloud status [--json]
+npx kinova-cloud update-check
 ```
 
-From a checkout, replace `npx kinova` with `npm run kinova --`.
+From a checkout, replace `npx kinova-cloud` with `npm run kinova --`.
 
 - Exit codes: `0` success, `1` failed check or operation, `2` invalid usage (unknown command or option, missing flag value, unexpected extra argument).
 - `--version`/`-v` prints the package version, even when combined with a command.

@@ -1,6 +1,6 @@
 # Installation Overview
 
-> **Status: Phase 1 — the `kinova` npm package is prepared and publication-ready, but it is not published.** Plain `npx kinova` cannot resolve from the public registry until an authorized maintainer publishes it. Real Cloudflare provisioning has not been exercised against a live account from this development environment.
+> **Status: Phase 1 — the `kinova-cloud` npm package is prepared and publication-ready, but it is not published.** Plain `npx kinova-cloud` cannot resolve from the public registry until an authorized maintainer publishes it. Real Cloudflare provisioning has not been exercised against a live account from this development environment.
 
 - [فارسی](../fa/installation-overview.md)
 
@@ -25,10 +25,10 @@ The same package can be tested from a local tarball without publishing:
 npm ci
 npm run build
 npm pack
-npx --yes --package ./kinova-0.1.0.tgz kinova install
+npx --yes --package ./kinova-cloud-0.1.0.tgz kinova install
 ```
 
-After a maintainer publishes the package, `npx kinova install` is the intended one-command entry point. The CLI refuses a duplicate installer session on the same port, reports port conflicts, and closes the loopback server on Ctrl+C.
+After a maintainer publishes the package, `npx kinova-cloud install` is the intended one-command entry point. It relies on npm selecting the package's single `kinova` executable; the explicit equivalent is `npx --yes --package kinova-cloud kinova install`. The CLI refuses a duplicate installer session on the same port, reports port conflicts, and closes the loopback server on Ctrl+C.
 
 ### Setup flow
 
@@ -48,16 +48,16 @@ The last deployment is recorded in `.kinova/state.json` under the current workin
 After publication:
 
 ```bash
-npx kinova --help
-npx kinova --version
-npx kinova doctor
-npx kinova validate
-npx kinova plan [--env development|staging|production] [--json]
-npx kinova status [--json]
-npx kinova update-check
+npx kinova-cloud --help
+npx kinova-cloud --version
+npx kinova-cloud doctor
+npx kinova-cloud validate
+npx kinova-cloud plan [--env development|staging|production] [--json]
+npx kinova-cloud status [--json]
+npx kinova-cloud update-check
 ```
 
-From a checkout, replace `npx kinova` with `npm run kinova --`.
+From a checkout, replace `npx kinova-cloud` with `npm run kinova --`.
 
 - Exit codes: `0` success, `1` failed check/operation, `2` invalid usage.
 - Tokens are rejected as command-line arguments. For a live plan, export `KINOVA_CLOUDFLARE_API_TOKEN` in the shell.
@@ -85,7 +85,7 @@ The local setup server enforces these in code: loopback binding, loopback `Host`
 
 ## What is not implemented
 
-- npm publication of the prepared `kinova` package.
+- npm publication of the prepared `kinova-cloud` package.
 - Administrator account creation, authentication, and family membership.
 - D1 migrations and schema; the manifest declares schema version `0`.
 - Application secret creation beyond declared names.
@@ -97,6 +97,6 @@ The local setup server enforces these in code: loopback binding, loopback `Host`
 
 ## Publishing workflow (prepared, not executed)
 
-The root package is named `kinova`, exposes `bin.kinova`, bundles the private workspace code and setup UI into `installer/dist/cli.js`, and includes the manifest, Worker source, docs, and license in the npm tarball. `npm run pack:check` inspects the file list, and `prepack` rebuilds the artifacts.
+The root package is named `kinova-cloud`, exposes `bin.kinova`, bundles the private workspace code and setup UI into `installer/dist/cli.js`, and includes the manifest, Worker source, docs, and license in the npm tarball. `npm run pack:check` inspects the file list, and `prepack` rebuilds the artifacts.
 
-A manual/release GitHub Actions workflow is prepared for npm trusted publishing through GitHub OIDC and provenance, so no long-lived npm token needs to be stored. Publishing is not automatic and has not been performed. Before publishing, a maintainer must configure the trusted publisher on npm and confirm ownership of the package name; the public registry (`registry.npmjs.org`) returned HTTP 404 for `kinova` during preparation, but availability must be rechecked immediately before publishing. The workflow publishes with `registry.npmjs.org` explicitly, regardless of any local npm mirror. For the implemented scope, see [deployment-engine.md](deployment-engine.md).
+A manual/release GitHub Actions workflow is prepared for npm trusted publishing through GitHub OIDC and provenance, so no long-lived npm token needs to be stored. Publishing is not automatic and has not been performed. Before publishing, a maintainer must configure the trusted publisher on npm and confirm ownership of the package name; the public registry (`registry.npmjs.org`) returned HTTP 404 for the previous `kinova` name during preparation, and the renamed `kinova-cloud` name must also be checked immediately before publishing. The workflow publishes with `registry.npmjs.org` explicitly, regardless of any local npm mirror. For the implemented scope, see [deployment-engine.md](deployment-engine.md).

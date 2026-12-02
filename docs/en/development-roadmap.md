@@ -36,7 +36,7 @@ Remaining:
 - Apply D1 migrations and real schema; create application secrets.
 - Provision administrator accounts; keep authentication out of scope until Phase 2.
 - Implement local credential cleanup and deployment diagnostics/recovery surfaces.
-- Publish the installer (not done; `npx kinova` must not be claimed).
+- Publish the installer (not done; `npx kinova-cloud` must not be claimed).
 
 Deliverable: a safe, tested local installation path from a terminal command to a running `core-api` health Worker in the family's account.
 

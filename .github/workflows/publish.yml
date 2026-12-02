@@ -2,10 +2,13 @@ name: Publish
 
 # Manual only. Publishing is intentionally not automatic and has never been run.
 # Before using it, a maintainer must:
-#   1. Configure this repository/workflow as a trusted publisher for the `kinova`
+#   1. Configure this repository/workflow as a trusted publisher for the `kinova-cloud`
 #      package on npm (npmjs.com → package → Settings → Trusted publishing).
-#   2. Confirm the `kinova` name is still available or already owned by this project.
-#   3. Optionally add required reviewers to the `npm` environment below.
+#   2. Confirm the `kinova-cloud` name is still available or already owned by this project.
+#   3. Ensure the trusted publisher allows the `npm publish` command. New npm
+#      trusted-publisher configurations created after 2026-09-03 default to
+#      allowing only `npm stage publish`; this workflow runs `npm publish`.
+#   4. Optionally add required reviewers to the `npm` environment below.
 # No long-lived npm token is used or stored: npm exchanges the GitHub OIDC token
 # for a short-lived publish credential and attaches provenance.
 
@@ -23,7 +26,7 @@ permissions:
 
 jobs:
   publish:
-    name: Publish kinova to npm
+    name: Publish kinova-cloud to npm
     if: inputs.confirm == 'PUBLISH'
     runs-on: ubuntu-latest
     environment: npm
