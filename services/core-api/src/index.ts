@@ -1,3 +1,4 @@
+import { handleFilesRequest, type FilesDeps } from "./files.js";
 import { log, logRequest } from "./logging.js";
 import {
   API_VERSION,
@@ -56,6 +57,7 @@ async function readiness(env: CoreApiEnv, now: () => Date): Promise<Response> {
 
 export interface WorkerOptions {
   now?: () => Date;
+  files?: FilesDeps;
 }
 
 export function createWorker(options: WorkerOptions = {}) {
@@ -64,6 +66,19 @@ export function createWorker(options: WorkerOptions = {}) {
   return {
     async fetch(request: Request, env: CoreApiEnv): Promise<Response> {
       const url = new URL(request.url);
+
+      if (
+        url.pathname === "/files" ||
+        url.pathname.startsWith("/files/") ||
+        url.pathname === "/storage/status"
+      ) {
+        const response = await handleFilesRequest(request, env, url, {
+          ...options.files,
+          now,
+        });
+        logRequest(request.method, url.pathname, response?.status ?? 404);
+        return response ?? json(404, { error: "not_found" });
+      }
 
       if (request.method !== "GET") {
         logRequest(request.method, url.pathname, 405);

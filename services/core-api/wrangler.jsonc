@@ -16,12 +16,6 @@
       "database_id": "REPLACE_WITH_D1_DATABASE_ID"
     }
   ],
-  "r2_buckets": [
-    {
-      "binding": "KINOVA_MEDIA",
-      "bucket_name": "kinova-media-dev"
-    }
-  ],
   "vars": {
     "KINOVA_ENVIRONMENT": "development"
   }

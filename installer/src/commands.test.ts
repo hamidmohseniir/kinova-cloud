@@ -256,6 +256,9 @@ describe("formatPlan", () => {
     const text = lines.join("\n");
     expect(text.indexOf("database core-db")).toBeLessThan(text.indexOf("bucket media"));
     expect(text.indexOf("bucket media")).toBeLessThan(text.indexOf("worker core-api"));
-    expect(text).toContain("Summary: 3 create, 0 update, 0 reuse, 0 skip, 0 blocked, 0 destructive.");
+    expect(text).toContain(
+      "Summary: 2 create, 0 update, 0 reuse, 1 skip, 0 blocked, 0 destructive.",
+    );
+    expect(text).toContain("Component is disabled for this environment.");
   });
 });

@@ -26,6 +26,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `npm run pack:check` inspects the publishable file list; `prepack` rebuilds the CLI bundle before packing.
 - `KINOVA_CLOUDFLARE_ACCOUNT_ID` now selects the Cloudflare account for provider discovery instead of being ignored.
 
+### Google Drive storage
+
+- New shared storage package: `StorageProvider` interface with a Google Drive implementation (private folder, resumable uploads, `alt=media` downloads, delete) and OAuth 2.0 helpers with PKCE.
+- `core-api` file API: upload, list, download, delete, and quota summary, guarded by a Bearer administrator token with constant-time comparison. File bytes live in Drive; D1 stores only metadata and the Drive file ID.
+- D1 migration `0001_files.sql`; ordered migrations are applied by the installer after deployment and tracked in `kinova_migrations`.
+- Installer storage step with real OAuth (client ID/secret entered server-side, redirect URI shown and copyable), connect/disconnect/reconnect/change account, quota bar with thresholds, and bilingual English/Persian guidance.
+- Post-deploy phase: Worker secrets (`KINOVA_ADMIN_TOKEN`, Google client ID/secret, refresh token) are uploaded through the Cloudflare API before migrations run; the temporary administrator token is shown on the result page.
+- Google Drive is the default storage. R2 bucket definitions remain in the manifest but are disabled in every environment.
+- Tests cover the OAuth flow, Drive operations, quota, file API authorization, migration splitting/tracking, secret upload, and post-deploy ordering. Live OAuth with a real Google account is still pending.
+
 ### Fixed
 
 - `kinova --version` (and `-v`) now prints the package version instead of falling through to help; `install --version` behaves the same.

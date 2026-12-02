@@ -1,5 +1,5 @@
 import type { StepId } from "./lib/flow";
-import type { EnvironmentCheck } from "./types";
+import type { EnvironmentCheck, QuotaWarningLevel } from "./types";
 
 export type Language = "en" | "fa";
 
@@ -80,7 +80,7 @@ const en = {
     missing: "missing",
     none: "none",
     noResponse: "no response",
-    technicalDetails: "Technical details from Cloudflare",
+    technicalDetails: "Technical details",
     error: "Error",
     warning: "Warning",
     stepOf: (current: number, total: number) => `Step ${current} of ${total}`,
@@ -94,6 +94,10 @@ const en = {
     cloudflare: {
       title: "Cloudflare",
       summary: "Connect with a Global API Key or an API token and choose the target account.",
+    },
+    storage: {
+      title: "Storage",
+      summary: "Connect the Google Drive account that will store family files.",
     },
     administrator: {
       title: "Administrator",
@@ -215,6 +219,78 @@ const en = {
       },
     },
   },
+  storage: {
+    title: "Google Drive storage",
+    intro:
+      "Kinova stores family files in a private folder in your own Google Drive. This step completes a real OAuth connection and keeps the refresh token only in the local setup process until it is uploaded to the worker as a secret.",
+    provider: "Provider",
+    providerName: "Google Drive",
+    helpTitle: "Create the Google OAuth client",
+    helpIntro:
+      "These steps happen in the Google Cloud console. The Drive API is free to use, and every personal Google account has about 15 GB shared with Gmail and Photos.",
+    helpSteps: [
+      "Open the Google Cloud console and create a project (or choose an existing one).",
+      "Enable the Google Drive API for that project.",
+      "Configure the OAuth consent screen as External, add your Google account as a test user, and keep the app in testing unless you want Google verification.",
+      "Create an OAuth client ID of type Web application.",
+      "Add the exact redirect URI shown below to the authorized redirect URIs of that client.",
+      "Copy the client ID and client secret into the fields below.",
+      "Choose Connect, sign in with the Google account that will own the files, and approve access to files created by Kinova.",
+    ],
+    consoleLink: "Open Google Cloud console",
+    driveApiLink: "Enable the Google Drive API",
+    credentialsLink: "Create OAuth credentials",
+    redirectLabel: "Authorized redirect URI",
+    copy: "Copy",
+    copied: "Copied",
+    copyManual: "Select and copy this address.",
+    clientId: "OAuth client ID",
+    clientIdPlaceholder: "…apps.googleusercontent.com",
+    clientSecret: "OAuth client secret",
+    clientSecretPlaceholder: "Paste the client secret",
+    connect: "Connect Google Drive",
+    connecting: "Redirecting to Google…",
+    reconnect: "Reconnect Google Drive",
+    changeAccount: "Connect a different account",
+    disconnect: "Disconnect",
+    disconnecting: "Disconnecting…",
+    test: "Upload a test file",
+    testing: "Testing upload, download, and delete…",
+    testOk: (fileName: string) => `Upload, download, and delete succeeded (${fileName}).`,
+    statusConnected: "Connected",
+    statusDisconnected: "Not connected",
+    statusReconnect: "Reconnect required",
+    account: "Google account",
+    quota: "Drive quota",
+    quotaUnlimited: "No fixed limit reported",
+    quotaUsage: (used: string, total: string) => `${used} of ${total}`,
+    quotaRemaining: (remaining: string) => `${remaining} remaining`,
+    quotaShared:
+      "This is the same 15 GB quota shared by Drive, Gmail, and Photos on this Google account.",
+    folder: "Kinova folder",
+    warning: {
+      ok: "There is enough free space in Drive.",
+      warning: "Drive is filling up. Large uploads may start to fail soon.",
+      critical:
+        "Drive is almost full. Free space or use another Google account before uploading.",
+      full: "Drive is full. Uploads will fail until space is freed or another account is connected.",
+    } as Record<QuotaWarningLevel, string>,
+    notice: {
+      connected: "Google Drive is connected.",
+      denied: "Google sign-in was cancelled. Nothing changed.",
+      error: "The Google authorization did not complete. Start the connection again.",
+    } as Record<"connected" | "denied" | "error", string>,
+    reconnectRequired:
+      "Google rejected the stored token. Reconnect to continue; the client configuration was kept.",
+    required:
+      "Connect Google Drive to continue. It is the default storage for new installations.",
+    security:
+      "The installer sends the refresh token only to this local server, keeps it in memory, and uploads it later as a Worker secret. It is never written to browser storage, a URL, logs, or a configuration file.",
+    secretsNotStored: "The client secret is kept in this setup process memory only.",
+    configuredHint:
+      "The OAuth client is saved for this setup session. Reconnect or switch accounts without entering it again.",
+    lastError: "Last Google error",
+  },
   help: {
     title: "Get Cloudflare credentials",
     intro: "Follow these steps in the Cloudflare dashboard, then return to Kinova.",
@@ -266,6 +342,10 @@ const en = {
     adminName: "Enter the administrator's name.",
     adminPassword: "Use a password with at least 12 characters.",
     adminConfirm: "The passwords do not match.",
+    storageClientId: "Enter the OAuth client ID from the Google Cloud console.",
+    storageClientIdShort: "This does not look like a Google OAuth client ID.",
+    storageSecret: "Enter the OAuth client secret.",
+    storageSecretShort: "This client secret is too short.",
   },
   review: {
     title: "Deployment plan",
@@ -404,6 +484,14 @@ const en = {
       reused: "reused",
       skipped: "skipped",
     } as Record<string, string>,
+    postDeploy: "Worker secrets and migrations",
+    secretsUploaded: "Secrets uploaded",
+    migrationsApplied: "Migrations applied",
+    adminToken: "Temporary administrator token",
+    adminTokenNote:
+      "The file API requires this token as a Bearer credential until member accounts are implemented. It is shown only for this setup session and is not stored by the installer. Save it before leaving this page.",
+    copy: "Copy",
+    copied: "Copied",
     health: "Health checks",
     healthEmpty: "No health checks were declared for this environment.",
     component: "Component",
@@ -426,8 +514,8 @@ const en = {
     notDone: "What this phase did not do",
     notDoneItems: [
       "The administrator account was validated locally but not created.",
-      "Migrations were not applied beyond the empty schema version declared in the manifest.",
-      "No secrets were uploaded to Cloudflare.",
+      "File bytes live in the connected Google Drive; member sign-in and per-member file permissions are planned for a later phase.",
+      "Later schema changes ship with product updates; this installer applies the migration set included with its version.",
       "Installer cleanup is deferred until the update executor exists.",
     ],
     startAnother: "Start another setup",
@@ -472,7 +560,7 @@ const fa: Copy = {
     missing: "ناموجود",
     none: "هیچ",
     noResponse: "بدون پاسخ",
-    technicalDetails: "جزئیات فنی دریافتی از کلادفلر",
+    technicalDetails: "جزئیات فنی",
     error: "خطا",
     warning: "هشدار",
     stepOf: (current, total) => `گام ${current} از ${total}`,
@@ -486,6 +574,10 @@ const fa: Copy = {
     cloudflare: {
       title: "کلادفلر",
       summary: "با Global API Key یا API Token متصل شوید و حساب مقصد را انتخاب کنید.",
+    },
+    storage: {
+      title: "فضای ذخیره‌سازی",
+      summary: "حساب Google Drive ذخیره‌کنندهٔ فایل‌های خانواده را متصل کنید.",
     },
     administrator: {
       title: "مدیر",
@@ -614,6 +706,77 @@ const fa: Copy = {
       },
     },
   },
+  storage: {
+    title: "ذخیره‌سازی Google Drive",
+    intro:
+      "کینووا فایل‌های خانواده را در پوشه‌ای خصوصی در Google Drive خودتان نگه می‌دارد. این مرحله یک اتصال واقعی OAuth انجام می‌دهد و Refresh Token را فقط در حافظه فرایند نصب محلی نگه می‌دارد تا بعداً به‌عنوان Secret در ورکر بارگذاری شود.",
+    provider: "سرویس‌دهنده",
+    providerName: "Google Drive",
+    helpTitle: "ساخت کلاینت OAuth گوگل",
+    helpIntro:
+      "این مراحل در کنسول Google Cloud انجام می‌شود. استفاده از Drive API رایگان است و هر حساب شخصی گوگل حدود ۱۵ گیگابایت فضای مشترک با Gmail و Photos دارد.",
+    helpSteps: [
+      "کنسول Google Cloud را باز کنید و یک پروژه بسازید (یا پروژه موجود را انتخاب کنید).",
+      "Google Drive API را برای همان پروژه فعال کنید.",
+      "صفحه رضایت OAuth را از نوع External تنظیم کنید، حساب گوگل خود را به‌عنوان کاربر آزمایشی اضافه کنید و تا زمانی که تأیید گوگل نمی‌خواهید، برنامه را در حالت Testing نگه دارید.",
+      "یک OAuth Client ID از نوع Web application بسازید.",
+      "نشانی Redirect URI نمایش‌داده‌شده در پایین را دقیقاً و بدون تغییر به فهرست Authorized redirect URIs همان کلاینت اضافه کنید.",
+      "Client ID و Client Secret را در فیلدهای پایین کپی کنید.",
+      "گزینه اتصال را بزنید، با همان حساب گوگلی که مالک فایل‌هاست وارد شوید و دسترسی به فایل‌های ساخته‌شده توسط کینووا را تأیید کنید.",
+    ],
+    consoleLink: "باز کردن کنسول Google Cloud",
+    driveApiLink: "فعال‌سازی Google Drive API",
+    credentialsLink: "ساخت اطلاعات ورود OAuth",
+    redirectLabel: "Redirect URI مجاز",
+    copy: "کپی",
+    copied: "کپی شد",
+    copyManual: "این نشانی را انتخاب و کپی کنید.",
+    clientId: "OAuth Client ID",
+    clientIdPlaceholder: "…apps.googleusercontent.com",
+    clientSecret: "OAuth Client Secret",
+    clientSecretPlaceholder: "مقدار Client Secret را وارد کنید",
+    connect: "اتصال Google Drive",
+    connecting: "در حال انتقال به گوگل…",
+    reconnect: "اتصال دوباره Google Drive",
+    changeAccount: "اتصال حساب دیگر",
+    disconnect: "قطع اتصال",
+    disconnecting: "در حال قطع اتصال…",
+    test: "آپلود فایل آزمایشی",
+    testing: "در حال آزمایش آپلود، دانلود و حذف…",
+    testOk: (fileName: string) => `آپلود، دانلود و حذف با موفقیت انجام شد (${fileName}).`,
+    statusConnected: "متصل",
+    statusDisconnected: "متصل نیست",
+    statusReconnect: "نیاز به اتصال دوباره",
+    account: "حساب گوگل",
+    quota: "سهمیه Drive",
+    quotaUnlimited: "سقف مشخصی گزارش نشده است",
+    quotaUsage: (used: string, total: string) => `${used} از ${total}`,
+    quotaRemaining: (remaining: string) => `${remaining} باقی مانده`,
+    quotaShared:
+      "این همان ۱۵ گیگابایت مشترک Drive، Gmail و Photos در این حساب گوگل است.",
+    folder: "پوشه کینووا",
+    warning: {
+      ok: "فضای کافی در Drive وجود دارد.",
+      warning: "فضای Drive در حال پر شدن است. آپلودهای بزرگ ممکن است به‌زودی ناموفق شوند.",
+      critical: "Drive تقریباً پر است. پیش از آپلود، فضا آزاد کنید یا از حساب گوگل دیگری استفاده کنید.",
+      full: "Drive پر است. تا آزاد شدن فضا یا اتصال حساب دیگر، آپلودها ناموفق خواهند بود.",
+    } as Record<QuotaWarningLevel, string>,
+    notice: {
+      connected: "Google Drive متصل شد.",
+      denied: "ورود گوگل لغو شد. هیچ تغییری اعمال نشد.",
+      error: "مجوز گوگل کامل نشد. اتصال را دوباره آغاز کنید.",
+    } as Record<"connected" | "denied" | "error", string>,
+    reconnectRequired:
+      "گوگل توکن ذخیره‌شده را رد کرد. برای ادامه دوباره متصل شوید؛ تنظیمات کلاینت حفظ شده است.",
+    required:
+      "برای ادامه Google Drive را متصل کنید. این فضای ذخیره‌سازی پیش‌فرض نصب‌های جدید است.",
+    security:
+      "نصب‌کننده Refresh Token را فقط به همین سرور محلی می‌فرستد، در حافظه نگه می‌دارد و بعداً به‌عنوان Secret در ورکر بارگذاری می‌کند. این مقدار هرگز در حافظه مرورگر، نشانی، لاگ یا فایل تنظیمات نوشته نمی‌شود.",
+    secretsNotStored: "Client Secret فقط در حافظه همین فرایند نصب نگه داشته می‌شود.",
+    configuredHint:
+      "کلاینت OAuth برای این نشست نصب ذخیره شده است. بدون ورود دوباره، اتصال را تکرار یا حساب را عوض کنید.",
+    lastError: "آخرین خطای گوگل",
+  },
   help: {
     title: "دریافت اطلاعات ورود کلادفلر",
     intro: "این مراحل را در داشبورد کلادفلر دنبال کنید و سپس به کینووا بازگردید.",
@@ -664,6 +827,10 @@ const fa: Copy = {
     adminName: "نام مدیر را وارد کنید.",
     adminPassword: "گذرواژه‌ای با دست‌کم ۱۲ نویسه انتخاب کنید.",
     adminConfirm: "گذرواژه‌ها یکسان نیستند.",
+    storageClientId: "OAuth Client ID را از کنسول Google Cloud وارد کنید.",
+    storageClientIdShort: "این مقدار شبیه OAuth Client ID گوگل نیست.",
+    storageSecret: "OAuth Client Secret را وارد کنید.",
+    storageSecretShort: "این Client Secret کوتاه‌تر از حد لازم است.",
   },
   review: {
     title: "نقشه استقرار",
@@ -793,6 +960,14 @@ const fa: Copy = {
       reused: "دوباره استفاده شد",
       skipped: "رد شد",
     },
+    postDeploy: "Secretهای ورکر و مهاجرت‌ها",
+    secretsUploaded: "Secretهای بارگذاری‌شده",
+    migrationsApplied: "مهاجرت‌های اجراشده",
+    adminToken: "توکن موقت مدیر",
+    adminTokenNote:
+      "تا زمانی که حساب اعضا پیاده‌سازی شود، API فایل‌ها این توکن را به‌عنوان Bearer نیاز دارد. این توکن فقط برای همین نشست نصب نمایش داده می‌شود و نصب‌کننده آن را ذخیره نمی‌کند. پیش از ترک این صفحه آن را در جای امنی نگه دارید.",
+    copy: "کپی",
+    copied: "کپی شد",
     health: "بررسی‌های سلامت",
     healthEmpty: "برای این محیط هیچ بررسی سلامتی تعریف نشده است.",
     component: "مؤلفه",
@@ -815,8 +990,8 @@ const fa: Copy = {
     notDone: "کارهایی که این فاز انجام نداد",
     notDoneItems: [
       "حساب مدیر به‌صورت محلی بررسی شد اما ساخته نشد.",
-      "مهاجرت‌ها فراتر از نسخه طرح خالی اعلام‌شده در مانیفست اجرا نشدند.",
-      "هیچ رمزی به کلادفلر بارگذاری نشد.",
+      "محتوای فایل‌ها در Google Drive متصل‌شده قرار می‌گیرد؛ ورود اعضا و مجوز فایل هر عضو برای فاز بعدی برنامه‌ریزی شده است.",
+      "تغییرات بعدی طرح با به‌روزرسانی محصول ارائه می‌شوند؛ این نصب‌کننده مجموعه مهاجرت همراه نسخه خود را اعمال می‌کند.",
       "پاک‌سازی نصب‌کننده تا زمانی که اجراکننده به‌روزرسانی ساخته شود به تعویق افتاده است.",
     ],
     startAnother: "شروع نصب دیگر",

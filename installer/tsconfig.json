@@ -10,6 +10,7 @@
   "references": [
     { "path": "../packages/manifest" },
     { "path": "../packages/cloudflare" },
-    { "path": "../packages/update" }
+    { "path": "../packages/update" },
+    { "path": "../services/core-api" }
   ]
 }

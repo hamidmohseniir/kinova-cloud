@@ -26,7 +26,31 @@ export interface AdministratorValidation {
   errors: Partial<Record<keyof AdministratorForm, string>>;
 }
 
+export interface StorageClientForm {
+  clientId: string;
+  clientSecret: string;
+}
+
+export interface StorageClientValidation {
+  ok: boolean;
+  errors: Partial<Record<keyof StorageClientForm, string>>;
+}
+
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+export function validateStorageClient(
+  form: StorageClientForm,
+  messages: Copy["validation"] = copy.en.validation,
+): StorageClientValidation {
+  const errors: StorageClientValidation["errors"] = {};
+  const clientId = form.clientId.trim();
+  if (clientId.length === 0) errors.clientId = messages.storageClientId;
+  else if (clientId.length < 10) errors.clientId = messages.storageClientIdShort;
+  if (form.clientSecret.length === 0) errors.clientSecret = messages.storageSecret;
+  else if (form.clientSecret.trim().length < 8) errors.clientSecret = messages.storageSecretShort;
+
+  return { ok: Object.keys(errors).length === 0, errors };
+}
 
 export function validateCredentials(
   form: CredentialForm,

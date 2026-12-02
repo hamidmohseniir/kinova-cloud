@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { redactSecret } from "./redact.js";
 
@@ -43,6 +44,11 @@ export interface R2BucketInfo {
 export interface WorkerScriptInfo {
   id: string;
   modifiedOn?: string;
+}
+
+export interface D1QueryResult {
+  results?: Record<string, unknown>[];
+  success?: boolean;
 }
 
 const envelopeSchema = z.object({
@@ -151,6 +157,17 @@ export class CloudflareApi {
   }
 
   async request<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: string, body?: unknown): Promise<T> {
+    return this.#execute<T>(method, path, {
+      contentType: "application/json",
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+  }
+
+  async #execute<T>(
+    method: "GET" | "POST" | "PUT" | "DELETE",
+    path: string,
+    init: { contentType?: string; body?: string },
+  ): Promise<T> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.#timeoutMs);
     let response: Response;
@@ -160,10 +177,10 @@ export class CloudflareApi {
         headers: {
           ...this.#authHeaders(),
           accept: "application/json",
-          "content-type": "application/json",
+          ...(init.contentType ? { "content-type": init.contentType } : {}),
           "user-agent": this.#userAgent,
         },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        ...(init.body === undefined ? {} : { body: init.body }),
         signal: controller.signal,
       });
     } catch (error) {
@@ -312,6 +329,44 @@ export class CloudflareApi {
       "POST",
       `/accounts/${encodeURIComponent(accountId)}/r2/buckets`,
       { name },
+    );
+  }
+
+  async queryD1(
+    accountId: string,
+    databaseId: string,
+    sql: string,
+    params?: (string | number | null)[],
+  ): Promise<D1QueryResult[]> {
+    const result = await this.request<unknown>(
+      "POST",
+      `/accounts/${encodeURIComponent(accountId)}/d1/database/${encodeURIComponent(databaseId)}/query`,
+      { sql, ...(params === undefined ? {} : { params }) },
+    );
+    if (!Array.isArray(result)) {
+      throw new CloudflareApiError("Unexpected D1 query response.", 200);
+    }
+    return result as D1QueryResult[];
+  }
+
+  async putWorkerSecret(
+    accountId: string,
+    scriptName: string,
+    name: string,
+    text: string,
+  ): Promise<void> {
+    const boundary = `----kinovaFormBoundary${randomBytes(12).toString("hex")}`;
+    const field = (key: string, value: string) =>
+      `--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`;
+    const body =
+      field("name", name) +
+      field("text", text) +
+      field("type", "secret_text") +
+      `--${boundary}--\r\n`;
+    await this.#execute<unknown>(
+      "PUT",
+      `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(scriptName)}/secrets`,
+      { contentType: `multipart/form-data; boundary=${boundary}`, body },
     );
   }
 }

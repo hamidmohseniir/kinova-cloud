@@ -6,6 +6,7 @@ import {
   type CloudflareCredentials,
   type DiagnosticsReport,
   type Inventory,
+  type PostDeployOptions,
   type Provisioner,
 } from "@kinova/cloudflare";
 import {
@@ -18,6 +19,7 @@ import {
   type ValidationIssue,
 } from "@kinova/manifest";
 import { checkForUpdates, isWithinRange, type UpdateCheckResult } from "@kinova/update";
+import { resolve } from "node:path";
 import { REPO_NAME, REPO_OWNER } from "./constants.js";
 import { runHealthChecks, type HealthCheckResult } from "./health.js";
 import { loadManifest } from "./manifest-loader.js";
@@ -41,9 +43,17 @@ export type BundleFactory = (
   environmentName: EnvironmentName,
 ) => ProviderBundle;
 
+export interface StorageSecrets {
+  clientId: string;
+  clientSecret: string;
+  refreshToken: string;
+}
+
 export interface CloudflareContext {
   credentials?: CloudflareCredentials;
   selectedAccountId?: string;
+  storageSecrets?: StorageSecrets;
+  adminToken?: string;
 }
 
 export interface OrchestratorDeps {
@@ -281,6 +291,7 @@ export class SetupOrchestrator {
       const applyResult = await applyPlan(plan, bundle.provisioner, {
         accountId: account.id,
         confirmDestructive: options.confirmDestructive,
+        postDeploy: this.#postDeploy(manifest, environmentName, context),
       });
 
       if (!applyResult.ok) {
@@ -340,6 +351,40 @@ export class SetupOrchestrator {
         },
       };
     }
+  }
+
+  #postDeploy(
+    manifest: Manifest,
+    environmentName: EnvironmentName,
+    context: CloudflareContext,
+  ): PostDeployOptions | undefined {
+    const environment = manifest.environments[environmentName];
+    const worker = environment.workers[0];
+    if (!worker || environment.disabled.includes(worker.id)) return undefined;
+
+    const secrets: Record<string, string> = {};
+    if (context.adminToken) secrets["KINOVA_ADMIN_TOKEN"] = context.adminToken;
+    if (context.storageSecrets) {
+      secrets["GOOGLE_CLIENT_ID"] = context.storageSecrets.clientId;
+      secrets["GOOGLE_CLIENT_SECRET"] = context.storageSecrets.clientSecret;
+      secrets["GOOGLE_REFRESH_TOKEN"] = context.storageSecrets.refreshToken;
+    }
+
+    const database = environment.databases.find(
+      (entry) => !environment.disabled.includes(entry.id),
+    );
+    return {
+      workerId: worker.id,
+      secrets,
+      ...(database
+        ? {
+            migrations: {
+              databaseName: database.databaseName,
+              directory: resolve(this.#deps.repoRoot, database.migrationsDir),
+            },
+          }
+        : {}),
+    };
   }
 
   async lastDeployment(): Promise<DeploymentRecord | null> {

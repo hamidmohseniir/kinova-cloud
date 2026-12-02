@@ -105,10 +105,16 @@ export interface AppliedAction {
   status: "applied" | "reused" | "skipped";
 }
 
+export interface PostDeployResult {
+  secrets: string[];
+  migrations: string[];
+}
+
 export interface ApplyResult {
   ok: boolean;
   applied: AppliedAction[];
   workerUrl?: string;
+  postDeploy?: PostDeployResult;
   failure?: { code: string; message: string; actionId?: string };
 }
 
@@ -129,6 +135,7 @@ export interface DeployOutcome {
   failure?: DeployFailure;
   administratorProvisioning?: string;
   note?: string;
+  adminToken?: string;
 }
 
 export interface DeploymentRecord {
@@ -141,6 +148,40 @@ export interface DeploymentRecord {
   applied: AppliedAction[];
   health: HealthCheckResult[];
   status: "deployed" | "degraded";
+}
+
+export type QuotaWarningLevel = "ok" | "warning" | "critical" | "full";
+
+export interface StorageQuotaSummary {
+  limitBytes: number | null;
+  usageBytes: number;
+  remainingBytes: number | null;
+  usedPercent: number | null;
+  warningLevel: QuotaWarningLevel;
+}
+
+export interface StorageStatus {
+  provider: "googleDrive";
+  connected: boolean;
+  configured: boolean;
+  account: { email?: string; displayName?: string };
+  quota: StorageQuotaSummary | null;
+  folderId: string | null;
+  warnPercent: number;
+  criticalPercent: number;
+  lastError: { code: string; message: string } | null;
+  redirectUri?: string;
+}
+
+export interface StorageBeginResult {
+  authUrl: string;
+  redirectUri: string;
+}
+
+export interface StorageVerification {
+  ok: true;
+  bytes: number;
+  fileName: string;
 }
 
 export interface ReleaseInfo {

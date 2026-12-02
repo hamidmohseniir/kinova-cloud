@@ -1,10 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CloudflareCredentials, DiagnosticsReport } from "@kinova/cloudflare";
 import { startSetupServer, type RunningSetupServer, type SetupBackend } from "./server.js";
 import type { CloudflareContext, DeployOutcome, PlanResult } from "./orchestrator.js";
+import type { SetupSession } from "./session.js";
+import type { SetupStorageConnector, StorageStatusResult } from "./storage.js";
 
 const report: DiagnosticsReport = {
   authMode: "apiToken",
@@ -108,6 +110,85 @@ const backend: SetupBackend = {
 let server: RunningSetupServer;
 let origin: string;
 
+function disconnectedStorage(): StorageStatusResult {
+  return {
+    provider: "googleDrive",
+    connected: false,
+    configured: false,
+    account: {},
+    quota: null,
+    folderId: null,
+    warnPercent: 85,
+    criticalPercent: 95,
+    lastError: null,
+  };
+}
+
+const connectedStorage: StorageStatusResult = {
+  provider: "googleDrive",
+  connected: true,
+  configured: true,
+  account: { email: "family@example.com", displayName: "Kinova Family" },
+  quota: {
+    limitBytes: 100,
+    usageBytes: 95,
+    remainingBytes: 5,
+    usedPercent: 95,
+    warningLevel: "warning",
+  },
+  folderId: "folder-1",
+  warnPercent: 85,
+  criticalPercent: 95,
+  lastError: null,
+};
+
+let activeStorage: StorageStatusResult = disconnectedStorage();
+let lastOAuthState = "";
+
+const storageConnector: SetupStorageConnector = {
+  redirectUri(port) {
+    return `http://127.0.0.1:${port}/api/storage/google/callback`;
+  },
+  async begin(session, credentials) {
+    const state = `oauth-${crypto.randomUUID()}`;
+    lastOAuthState = state;
+    session.pendingStorage = {
+      state,
+      codeVerifier: "verifier-1",
+      config: { ...credentials, redirectUri: "http://127.0.0.1/callback" },
+      createdAt: Date.now(),
+    };
+    if (!session.storage) {
+      session.storage = { config: session.pendingStorage.config, lastError: null };
+    }
+    const authUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+    authUrl.searchParams.set("state", state);
+    authUrl.searchParams.set("client_id", credentials.clientId);
+    return { authUrl: authUrl.toString(), redirectUri: "http://127.0.0.1/callback" };
+  },
+  async complete(session: SetupSession, state: string) {
+    if (state !== session.pendingStorage?.state) {
+      throw new Error("The authorization state is invalid.");
+    }
+    delete session.pendingStorage;
+    activeStorage = connectedStorage;
+    return activeStorage;
+  },
+  async status() {
+    return activeStorage;
+  },
+  async disconnect() {
+    activeStorage = { ...disconnectedStorage(), configured: true };
+    return activeStorage;
+  },
+  async verify() {
+    return { ok: true as const, bytes: 20, fileName: "kinova-storage-check.txt" };
+  },
+  secrets() {
+    return null;
+  },
+};
+
 interface Session {
   cookie: string;
   csrf: string;
@@ -148,6 +229,7 @@ beforeAll(async () => {
     port: 0,
     uiDir,
     backend,
+    storageConnector,
   });
   origin = server.url;
 });
@@ -320,5 +402,118 @@ describe("setup server security", () => {
       headers: { cookie: session.cookie },
     });
     expect(response.status).toBe(404);
+  });
+});
+
+describe("setup server storage endpoints", () => {
+  beforeEach(() => {
+    activeStorage = disconnectedStorage();
+  });
+
+  it("requires a session for storage status", async () => {
+    const response = await fetch(`${origin}/api/storage/status`);
+    expect(response.status).toBe(401);
+  });
+
+  it("starts Google authorization without echoing the client secret", async () => {
+    const session = await openSession();
+    const response = await post("/api/storage/google/begin", session, {
+      clientId: "client-id.apps.googleusercontent.com",
+      clientSecret: "client-secret-value",
+    });
+    expect(response.status).toBe(200);
+    const text = await response.text();
+    expect(text).not.toContain("client-secret-value");
+    const payload = JSON.parse(text) as { authUrl: string; redirectUri: string };
+    expect(payload.authUrl).toContain(`state=${lastOAuthState}`);
+    expect(payload.redirectUri).toBe(`${origin}/api/storage/google/callback`);
+  });
+
+  it("reuses the stored OAuth client configuration for reconnect", async () => {
+    const session = await openSession();
+    const first = await post("/api/storage/google/begin", session, {
+      clientId: "client-id.apps.googleusercontent.com",
+      clientSecret: "client-secret-value",
+    });
+    expect(first.status).toBe(200);
+
+    const reconnect = await post("/api/storage/google/begin", session, {});
+    expect(reconnect.status).toBe(200);
+    const payload = (await reconnect.json()) as { authUrl: string };
+    expect(payload.authUrl).toContain("client-id.apps.googleusercontent.com");
+    expect(payload.authUrl).not.toContain("client-secret-value");
+  });
+
+  it("rejects starting authorization without a stored client configuration", async () => {
+    const session = await openSession();
+    const response = await post("/api/storage/google/begin", session, {});
+    expect(response.status).toBe(400);
+  });
+
+  it("rejects starting authorization without the CSRF token", async () => {
+    const session = await openSession();
+    const response = await fetch(`${origin}/api/storage/google/begin`, {
+      method: "POST",
+      headers: { "content-type": "application/json", origin, cookie: session.cookie },
+      body: JSON.stringify({
+        clientId: "client-id.apps.googleusercontent.com",
+        clientSecret: "client-secret-value",
+      }),
+    });
+    expect(response.status).toBe(403);
+  });
+
+  it("completes the callback by state even without the session cookie", async () => {
+    const session = await openSession();
+    await post("/api/storage/google/begin", session, {
+      clientId: "client-id.apps.googleusercontent.com",
+      clientSecret: "client-secret-value",
+    });
+
+    const callback = await fetch(
+      `${origin}/api/storage/google/callback?state=${encodeURIComponent(lastOAuthState)}&code=auth-code`,
+      { redirect: "manual" },
+    );
+    expect(callback.status).toBe(303);
+    expect(callback.headers.get("location")).toBe("/?storage=connected");
+
+    const status = await fetch(`${origin}/api/storage/status`, {
+      headers: { cookie: session.cookie },
+    });
+    const payload = (await status.json()) as StorageStatusResult;
+    expect(payload.connected).toBe(true);
+    expect(payload.account.displayName).toBe("Kinova Family");
+    expect(payload.redirectUri).toBe(`${origin}/api/storage/google/callback`);
+
+    const replay = await fetch(
+      `${origin}/api/storage/google/callback?state=${encodeURIComponent(lastOAuthState)}&code=auth-code`,
+      { redirect: "manual" },
+    );
+    expect(replay.status).toBe(303);
+    expect(replay.headers.get("location")).toBe("/?storage=error");
+  });
+
+  it("reports a denied consent without leaking details", async () => {
+    const callback = await fetch(
+      `${origin}/api/storage/google/callback?error=access_denied&state=unknown-state`,
+      { redirect: "manual" },
+    );
+    expect(callback.status).toBe(303);
+    expect(callback.headers.get("location")).toBe("/?storage=denied");
+  });
+
+  it("runs the connection test and disconnects", async () => {
+    const session = await openSession();
+    activeStorage = connectedStorage;
+
+    const tested = await post("/api/storage/google/test", session, {});
+    expect(await tested.json()).toEqual({
+      ok: true,
+      bytes: 20,
+      fileName: "kinova-storage-check.txt",
+    });
+
+    const disconnected = await post("/api/storage/google/disconnect", session, {});
+    expect(await disconnected.json()).toMatchObject({ connected: false, configured: true });
   });
 });

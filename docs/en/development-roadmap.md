@@ -23,8 +23,9 @@ Done:
 - Typed deployment manifest for development, staging, and production, validated at runtime (duplicate/missing IDs, unknown dependencies, cycles, invalid bindings, incompatible versions, unsafe operations).
 - Deterministic planner with `create`/`update`/`reuse`/`skip`/`blocked`, destructive-action confirmation, machine-readable and human-readable output.
 - Cloudflare provider foundation: token verification, account discovery, permission diagnostics, inventory, plan/apply separation, secret redaction.
-- D1 and private R2 creation plus Wrangler Worker deployment, executed through Node without a shell.
+- D1 creation and Wrangler Worker deployment, executed through Node without a shell, followed by Worker secret upload and ordered D1 migrations.
 - Loopback graphical setup installer: local server hardened with origin checks, session cookie, CSRF, body limits, security headers; React UI with real progress, plan review, explicit confirmation, health results, and actionable errors.
+- Google Drive storage step: real OAuth 2.0 with PKCE, server-side token handling, quota display, reconnect/disconnect, and bilingual guidance for creating the Google client.
 - Real CLI commands (`doctor`, `validate`, `plan`, `status`, `update-check`, `install`) with real exit codes.
 - Minimal deployable `core-api` Worker with `/health`, `/ready`, and `/version`.
 - Read-only GitHub Releases update checker, version/compatibility contracts, and a documented secure update-execution design (not implemented).
@@ -33,7 +34,7 @@ Done:
 Remaining:
 
 - Verify provisioning and deployment against a real, disposable Cloudflare account.
-- Apply D1 migrations and real schema; create application secrets.
+- Verify Google OAuth and file operations live with the owner's own Google account.
 - Provision administrator accounts; keep authentication out of scope until Phase 2.
 - Implement local credential cleanup and deployment diagnostics/recovery surfaces.
 - Publish the installer (not done; `npx kinova-cloud` must not be claimed).
@@ -42,10 +43,12 @@ Deliverable: a safe, tested local installation path from a terminal command to a
 
 ## Phase 2 — Core API and authentication
 
-**Status: Planned** (a health-only Worker scaffold exists from Phase 1)
+**Status: In progress** — storage foundation only; authentication and membership are not started.
 
-- Business endpoints on Cloudflare Workers.
-- D1 schema and migration tooling.
+- Google Drive storage provider behind a `StorageProvider` interface, used by a Worker file API (upload, list, download, delete, quota) with D1 metadata.
+- Installer OAuth connection with a temporary administrator token guarding the file API until member authentication exists.
+- Business endpoints on Cloudflare Workers (beyond health/version/file storage).
+- D1 schema and migration tooling (ordered migrations are applied by the installer; membership schema pending).
 - Family membership, roles (administrator vs. member).
 - Scoped, expiring, revocable invitations (link-based first).
 - OpenAPI contract for the core endpoints.
@@ -66,7 +69,7 @@ Deliverable: a safe, tested local installation path from a terminal command to a
 
 - End-to-end encryption **design first**, then implementation, before private messaging is enabled.
 - Messaging API behind the encryption design.
-- Private R2 media with explicit access policies.
+- Private media stored in the family's Google Drive and served through the Worker (R2 remains an optional provider).
 - QR-based device onboarding built on scoped invitation tokens.
 
 ## Phase 5 — Operations

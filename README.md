@@ -85,13 +85,13 @@ The intended technology stack:
 | Administration UI    | React, TypeScript, Vite                               |
 | Backend APIs         | Cloudflare Workers                                    |
 | Relational data      | Cloudflare D1                                         |
-| Object / media       | Cloudflare R2 (private buckets)                       |
+| Object / media       | Google Drive (private folder via the Worker; R2 optional) |
 | Provisioning         | Wrangler and supported Cloudflare APIs               |
 | API contracts        | OpenAPI                                               |
 | Quality              | Automated tests, validation, continuous integration  |
 | Native client        | Kotlin / native Android (separate future repository) |
 
-Phase 1 uses this stack for the toolchain, the React-based setup interface, and the `core-api` Worker. D1/R2 creation and Wrangler deployment exist as code paths but have not been exercised against a live Cloudflare account from this development environment.
+Phase 1 uses this stack for the toolchain, the React-based setup interface, and the `core-api` Worker. D1 creation, Worker secret upload, D1 migrations, Google Drive storage, and Wrangler deployment exist as code paths but have not been exercised against a live Cloudflare account from this development environment.
 
 For a detailed design discussion, read [docs/en/architecture-overview.md](docs/en/architecture-overview.md) and [docs/en/deployment-engine.md](docs/en/deployment-engine.md).
 
@@ -103,7 +103,7 @@ Kinova is designed to run inside the family's **own** Cloudflare account:
 
 - Cloudflare **Workers** host the backend APIs.
 - Cloudflare **D1** stores structured relational data.
-- Cloudflare **R2** stores private media and objects in non-public buckets.
+- **Google Drive** stores private family files in a dedicated folder; the Worker is the only client and files are never shared publicly. Cloudflare **R2** remains an optional provider (disabled by default).
 - Cloudflare **Wrangler** and supported Cloudflare APIs drive provisioning and deployment.
 - The administration dashboard is deployed as a static/edge application and talks only to the backend, never directly to privileged Cloudflare APIs.
 
@@ -181,9 +181,9 @@ npx --yes --package ./kinova-cloud-0.1.0.tgz kinova install
 
 The CLI refuses to start a duplicate installer session on the same port, reports port conflicts clearly, and closes the loopback server when stopped with Ctrl+C. Deployment state is written to `.kinova/state.json` under the **current working directory**, not inside the installed package.
 
-The graphical flow is: environment checks → Cloudflare token entry and validation → administrator form → deployment plan review → explicit confirmation → deployment and health checks → result summary. The Cloudflare token stays in the local server's memory; it is never sent to browser storage, URLs, or logs.
+The graphical flow is: environment checks → Cloudflare token entry and validation → Google Drive connection → administrator form → deployment plan review → explicit confirmation → deployment and health checks → result summary. The Cloudflare token and Google OAuth tokens stay in the local server's memory; they are never sent to browser storage, URLs, or logs.
 
-What a deployment does today, when a valid token is provided: it creates the environment's D1 database and private R2 bucket, deploys the `core-api` Worker through Wrangler with a generated config, and runs real health checks. It does **not** create administrator accounts, apply database migrations, deploy the React administration dashboard, or implement authentication, messaging, or media APIs. Stopping the installer removes no Cloudflare resources.
+What a deployment does today, when a valid token is provided: it creates the environment's D1 database, deploys the `core-api` Worker through Wrangler with a generated config, uploads the Worker secrets (temporary administrator token and Google OAuth credentials), applies the ordered D1 migrations, and runs real health checks. It does **not** create administrator accounts, deploy the React administration dashboard, or implement authentication, messaging, or member-facing media APIs. Stopping the installer removes no Cloudflare resources.
 
 > **Not verified against a live Cloudflare account.** The provider, provisioning, and Wrangler deployment paths are covered by tests with fake responses, but this repository's development environment has not executed them against a real account. Treat a live run as unverified until you have tested it yourself in a disposable account.
 
@@ -286,15 +286,16 @@ To report a vulnerability, follow [SECURITY.md](SECURITY.md). Please **do not** 
 | `npx kinova-cloud install` launcher: loopback server, browser open/fallback, duplicate-session and port-conflict handling | **Implemented, not published** |
 | Typed manifest, validation, deterministic planner | **Implemented**  |
 | Cloudflare provider: token/account/permissions/inventory, plan/apply separation | **Implemented, not live-verified** |
-| D1 and private R2 creation; Wrangler Worker deployment | **Implemented code path, not live-verified** |
+| D1 creation, Worker secret upload, D1 migrations, and Wrangler Worker deployment | **Implemented code path, not live-verified** |
 | Loopback graphical setup installer           | **Implemented**       |
-| `core-api` Worker (`/health`, `/ready`, `/version`) | **Implemented** |
+| `core-api` Worker (`/health`, `/ready`, `/version`) and file API | **Implemented** |
+| Google Drive storage provider, OAuth installer step, quota display | **Implemented and unit-tested; live OAuth pending** |
 | Read-only GitHub Releases update checker     | **Implemented**       |
 | Core API (Workers)                           | Health-only Worker implemented; business API planned |
 | Authentication and family membership         | Planned               |
 | Invitation / link / QR onboarding            | Planned               |
 | Messaging API                                | Planned               |
-| Media API and storage policies               | Planned               |
+| Media API and storage policies               | Google Drive file API and quota implemented; member auth planned |
 | Administrative API                           | Planned               |
 | React administration dashboard               | Planned               |
 | Quota monitoring and scheduled jobs          | Planned               |
@@ -304,7 +305,7 @@ To report a vulnerability, follow [SECURITY.md](SECURITY.md). Please **do not** 
 | Update executor / one-click deployment       | Planned (contracts only) |
 | Native Android client (separate repository)  | Planned, separate repo|
 
-**Not implemented yet:** npm publication, administrator accounts, authentication, invitations, messaging, media APIs, E2E encryption, the React administration dashboard, database migrations, the update executor, cleanup, and the Android client. Real Cloudflare provisioning has not been exercised against a live account in this development environment.
+**Not implemented yet:** npm publication, administrator accounts, authentication, invitations, messaging, member-facing media APIs, E2E encryption, the React administration dashboard, the update executor, cleanup, and the Android client. Database migrations are applied by the installer, and Google Drive storage is implemented but its live OAuth flow still needs verification with your own Google account. Real Cloudflare provisioning has not been exercised against a live account in this development environment.
 
 ## Roadmap
 
@@ -316,7 +317,7 @@ High-level phases:
 2. **Phase 1 — Deployment engine (in progress):** workspaces, manifest and planner, Cloudflare provider, loopback graphical installer, `core-api` health Worker, read-only update checker, and `kinova-cloud` npm packaging. npm publication, live-account verification, administrator provisioning, and cleanup remain.
 3. **Phase 2 — Core API and auth:** business endpoints, D1 schema and migrations, membership, invitations.
 4. **Phase 3 — Dashboard:** React admin UI for setup and management.
-5. **Phase 4 — Messaging and media:** private messaging design, R2 media policies.
+5. **Phase 4 — Messaging and media:** private messaging design, private Google Drive media through the Worker.
 6. **Phase 5 — Operations:** quotas, scheduled jobs, diagnostics, recovery.
 7. **Phase 6 — Native Android client:** in its own repository.
 

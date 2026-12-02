@@ -13,13 +13,16 @@ describe("flow", () => {
   it("walks forward and backward through the steps", () => {
     expect(stepIndex("environment")).toBe(0);
     expect(nextStep("environment")).toBe("cloudflare");
+    expect(nextStep("cloudflare")).toBe("storage");
+    expect(nextStep("storage")).toBe("administrator");
     expect(nextStep("result")).toBe("result");
     expect(previousStep("environment")).toBe("environment");
+    expect(previousStep("storage")).toBe("cloudflare");
     expect(previousStep("review")).toBe("administrator");
   });
 
   it("computes progress percentages", () => {
-    expect(progressPercent(STEP_IDS[0]!)).toBe(17);
+    expect(progressPercent(STEP_IDS[0]!)).toBe(14);
     expect(progressPercent("result")).toBe(100);
   });
 

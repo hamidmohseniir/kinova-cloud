@@ -1,9 +1,9 @@
 # `services/` — Backend services
 
-**Status: Phase 1 — health-only Worker implemented.**
+**Status: Phase 1 — health/version Worker plus the Google Drive file API.**
 
-- `core-api/` — a minimal Cloudflare Worker exposing `GET /health`, `GET /ready`, and `GET /version` with structured, sanitized logging. Readiness checks D1 only when a database binding is configured; an unconfigured or failing database yields a non-ready response, not a false success.
+- `core-api/` — a Cloudflare Worker exposing `GET /health`, `GET /ready`, and `GET /version` with structured, sanitized logging, plus a file API (upload, list, download, delete, quota) that stores bytes in the family's Google Drive and metadata in D1. The file API requires a Bearer administrator token until member authentication exists.
 
-The business API (membership, invitations, messaging, media, administration) is planned for later phases. Relational data will live in Cloudflare D1; media and objects in private Cloudflare R2 buckets.
+The business API (membership, invitations, messaging, administration) is planned for later phases. Relational data lives in Cloudflare D1; private files live in the family's Google Drive. R2 remains an optional future provider.
 
 See [docs/en/architecture-overview.md](../docs/en/architecture-overview.md) and [docs/en/deployment-engine.md](../docs/en/deployment-engine.md).

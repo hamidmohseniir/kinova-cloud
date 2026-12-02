@@ -38,6 +38,8 @@ function makeProvisioner(): Provisioner {
       version: worker.version,
       url: "https://core-api.family.workers.dev",
     })),
+    uploadWorkerSecret: vi.fn(async () => undefined),
+    applyMigrations: vi.fn(async () => ["0001_files"]),
   };
 }
 
@@ -125,5 +127,60 @@ describe("applyPlan", () => {
     );
     expect(result.ok).toBe(false);
     expect(result.failure?.code).toBe("action-failed");
+  });
+
+  it("uploads worker secrets before applying migrations after deployment", async () => {
+    const provisioner = makeProvisioner();
+    const result = await applyPlan(makePlan(actions), provisioner, {
+      accountId: "acc-1",
+      postDeploy: {
+        workerId: "core-api",
+        secrets: { KINOVA_ADMIN_TOKEN: "admin-token-123", GOOGLE_REFRESH_TOKEN: "refresh-123" },
+        migrations: { databaseName: "kinova-core", directory: "/tmp/migrations" },
+      },
+    });
+
+    expect(result.ok).toBe(true);
+    expect(provisioner.uploadWorkerSecret).toHaveBeenNthCalledWith(
+      1,
+      "acc-1",
+      "core-api",
+      "KINOVA_ADMIN_TOKEN",
+      "admin-token-123",
+    );
+    expect(provisioner.applyMigrations).toHaveBeenCalledWith(
+      "acc-1",
+      "kinova-core",
+      "/tmp/migrations",
+    );
+    const calls = vi.mocked(provisioner.deployWorker).mock.invocationCallOrder[0];
+    const secretCalls = vi.mocked(provisioner.uploadWorkerSecret).mock.invocationCallOrder;
+    const migrationCall = vi.mocked(provisioner.applyMigrations).mock.invocationCallOrder[0];
+    expect(calls).toBeLessThan(secretCalls[0]!);
+    expect(secretCalls.every((order) => order < migrationCall!)).toBe(true);
+    expect(result.postDeploy).toEqual({
+      secrets: ["KINOVA_ADMIN_TOKEN", "GOOGLE_REFRESH_TOKEN"],
+      migrations: ["0001_files"],
+    });
+  });
+
+  it("redacts a failed secret value and stops before migrations", async () => {
+    const provisioner = makeProvisioner();
+    vi.mocked(provisioner.uploadWorkerSecret).mockRejectedValueOnce(
+      new Error("rejected secret-value-123"),
+    );
+    const result = await applyPlan(makePlan(actions), provisioner, {
+      accountId: "acc-1",
+      postDeploy: {
+        workerId: "core-api",
+        secrets: { GOOGLE_CLIENT_SECRET: "secret-value-123" },
+        migrations: { databaseName: "kinova-core", directory: "/tmp/migrations" },
+      },
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.failure?.actionId).toBe("worker-secret:GOOGLE_CLIENT_SECRET");
+    expect(result.failure?.message).not.toContain("secret-value-123");
+    expect(provisioner.applyMigrations).not.toHaveBeenCalled();
   });
 });

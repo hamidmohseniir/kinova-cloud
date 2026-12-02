@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import type { CloudflareCredentials, DiagnosticsReport } from "@kinova/cloudflare";
+import { StorageError, randomUrlSafeToken } from "@kinova/core-api/storage";
 import type { UpdateCheckResult } from "@kinova/update";
 import {
   DEFAULT_MANIFEST_PATH,
@@ -21,6 +22,12 @@ import {
 } from "./orchestrator.js";
 import { uiBuildDir, stateDir } from "./paths.js";
 import { clearSessionCredentials, SessionStore, type SetupSession } from "./session.js";
+import {
+  StorageConnectionError,
+  StorageConnector,
+  type SetupStorageConnector,
+  type SetupStorageSecrets,
+} from "./storage.js";
 import { FileStateStore, type DeploymentRecord } from "./state.js";
 
 const SESSION_COOKIE = "kinova_session";
@@ -52,6 +59,7 @@ export interface SetupServerOptions {
   port?: number;
   uiDir?: string;
   backend?: SetupBackend;
+  storageConnector?: SetupStorageConnector;
 }
 
 export interface RunningSetupServer {
@@ -69,6 +77,25 @@ class HttpError extends Error {
     super(message);
     this.status = status;
   }
+}
+
+function storageFailure(error: unknown): never {
+  if (error instanceof HttpError) throw error;
+  if (error instanceof StorageConnectionError) {
+    throw new HttpError(error.status, error.message);
+  }
+  if (error instanceof StorageError) {
+    const status =
+      error.code === "rate-limited"
+        ? 429
+        : error.code === "invalid-request"
+          ? 400
+          : error.code === "not-configured"
+            ? 503
+            : 502;
+    throw new HttpError(status, error.message);
+  }
+  throw error;
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -208,10 +235,15 @@ function parseCredentials(body: Json): CloudflareCredentials {
   throw new HttpError(400, 'Authentication mode must be "globalApiKey" or "apiToken".');
 }
 
-function sessionContext(session: SetupSession | undefined): CloudflareContext {
+function sessionContext(
+  session: SetupSession | undefined,
+  storageSecrets?: SetupStorageSecrets | null,
+): CloudflareContext {
   return {
     ...(session?.credentials ? { credentials: session.credentials } : {}),
     ...(session?.accountId ? { selectedAccountId: session.accountId } : {}),
+    ...(storageSecrets ? { storageSecrets } : {}),
+    ...(session?.adminToken ? { adminToken: session.adminToken } : {}),
   };
 }
 
@@ -308,6 +340,10 @@ export async function startSetupServer(options: SetupServerOptions): Promise<Run
       stateStore: new FileStateStore(stateDir(stateRoot)),
     });
   const sessions = new SessionStore();
+  const storageConnector = options.storageConnector ?? new StorageConnector();
+  const port = options.port ?? DEFAULT_PORT;
+  let boundPort = port;
+  const host = options.host ?? "127.0.0.1";
 
   const requestListener = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     securityHeaders(res);
@@ -340,6 +376,31 @@ export async function startSetupServer(options: SetupServerOptions): Promise<Run
 
       if (req.method !== "GET" && req.method !== "POST") {
         throw new HttpError(405, "Method not allowed.");
+      }
+
+      if (pathname === "/api/storage/google/callback") {
+        if (req.method !== "GET") throw new HttpError(405, "Method not allowed.");
+        const state = url.searchParams.get("state") ?? "";
+        const code = url.searchParams.get("code") ?? "";
+        const denied = url.searchParams.get("error");
+        const target = sessions.findPendingStorage(state);
+        let outcome: "connected" | "denied" | "error" = "error";
+        if (!denied && code && target) {
+          try {
+            await storageConnector.complete(target, state, code);
+            outcome = "connected";
+          } catch {
+            outcome = "error";
+          }
+        } else if (denied) {
+          if (target) delete target.pendingStorage;
+          outcome = "denied";
+        } else if (target) {
+          delete target.pendingStorage;
+        }
+        res.writeHead(303, { location: `/?storage=${outcome}`, "cache-control": "no-store" });
+        res.end();
+        return;
       }
 
       if (req.method === "POST") {
@@ -429,16 +490,20 @@ export async function startSetupServer(options: SetupServerOptions): Promise<Run
             requireString(record.name, "administrator.name", 1, 120);
             requireString(record.password, "administrator.password", 12, 512);
           }
+          if (!session) throw new HttpError(401, "A setup session is required.");
+          session.adminToken ??= randomUrlSafeToken();
+          const storageSecrets = storageConnector.secrets(session);
           const outcome = await backend.deploy(
             environment,
             {
               confirmation: "DEPLOY",
               confirmDestructive: body.confirmDestructive === true,
             },
-            sessionContext(session),
+            sessionContext(session, storageSecrets),
           );
           sendJson(res, 200, {
             ...outcome,
+            adminToken: session.adminToken,
             administratorProvisioning: "not-implemented",
             note:
               "Administrator credentials are validated locally and never stored or transmitted by this " +
@@ -454,6 +519,68 @@ export async function startSetupServer(options: SetupServerOptions): Promise<Run
         case "/api/update-check": {
           if (req.method !== "GET") throw new HttpError(405, "Method not allowed.");
           sendJson(res, 200, await backend.updateCheck());
+          return;
+        }
+        case "/api/storage/status": {
+          if (req.method !== "GET") throw new HttpError(405, "Method not allowed.");
+          if (!session) throw new HttpError(401, "A setup session is required.");
+          try {
+            const status = await storageConnector.status(session);
+            sendJson(res, 200, { ...status, redirectUri: storageConnector.redirectUri(boundPort) });
+          } catch (error) {
+            storageFailure(error);
+          }
+          return;
+        }
+        case "/api/storage/google/begin": {
+          if (req.method !== "POST") throw new HttpError(405, "Method not allowed.");
+          if (!session) throw new HttpError(401, "A setup session is required.");
+          const body = await readJson(req);
+          let input: { clientId: string; clientSecret: string };
+          if (body.clientId !== undefined || body.clientSecret !== undefined) {
+            input = {
+              clientId: requireString(body.clientId, "clientId", 10, 300),
+              clientSecret: requireString(body.clientSecret, "clientSecret", 8, 300),
+            };
+          } else if (session.storage?.config) {
+            input = {
+              clientId: session.storage.config.clientId,
+              clientSecret: session.storage.config.clientSecret,
+            };
+          } else {
+            throw new HttpError(
+              400,
+              "Enter the OAuth client ID and client secret to connect Google Drive.",
+            );
+          }
+          try {
+            const result = await storageConnector.begin(session, input, boundPort);
+            sendJson(res, 200, {
+              ...result,
+              redirectUri: storageConnector.redirectUri(boundPort),
+            });
+          } catch (error) {
+            storageFailure(error);
+          }
+          return;
+        }
+        case "/api/storage/google/disconnect": {
+          if (req.method !== "POST") throw new HttpError(405, "Method not allowed.");
+          try {
+            const status = await storageConnector.disconnect(session as SetupSession);
+            sendJson(res, 200, { ...status, redirectUri: storageConnector.redirectUri(boundPort) });
+          } catch (error) {
+            storageFailure(error);
+          }
+          return;
+        }
+        case "/api/storage/google/test": {
+          if (req.method !== "POST") throw new HttpError(405, "Method not allowed.");
+          try {
+            sendJson(res, 200, await storageConnector.verify(session as SetupSession));
+          } catch (error) {
+            storageFailure(error);
+          }
           return;
         }
         default:
@@ -477,8 +604,6 @@ export async function startSetupServer(options: SetupServerOptions): Promise<Run
   const server = createServer((req, res) => {
     void requestListener(req, res);
   });
-  const host = options.host ?? "127.0.0.1";
-  const port = options.port ?? DEFAULT_PORT;
 
   await new Promise<void>((resolvePromise, reject) => {
     server.once("error", reject);
@@ -489,7 +614,7 @@ export async function startSetupServer(options: SetupServerOptions): Promise<Run
   });
 
   const address = server.address();
-  const boundPort = typeof address === "object" && address !== null ? address.port : port;
+  boundPort = typeof address === "object" && address !== null ? address.port : port;
 
   return {
     url: `http://${host}:${boundPort}`,

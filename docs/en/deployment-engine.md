@@ -14,11 +14,13 @@
 | Typed deployment manifest with three environments | Implemented |
 | Deterministic planner (`create`/`update`/`reuse`/`skip`/`blocked`) | Implemented |
 | Cloudflare token validation, account discovery, read inventory | Implemented (real API calls; not exercised against a live account here) |
-| D1 database and private R2 bucket creation | Implemented code path; **not** run against a live account |
+| D1 database creation | Implemented code path; **not** run against a live account |
+| R2 bucket creation | Implemented code path; buckets are disabled in the shipped manifest (Google Drive is the default storage) |
 | Worker deployment through Wrangler | Implemented code path; **not** run against a live account |
+| Post-deploy Worker secrets and ordered D1 migrations | Implemented code path; **not** run against a live account |
 | Loopback graphical setup flow with explicit confirmation | Implemented and exercised locally |
 | Publishable `kinova-cloud` npm package with bundled CLI and setup UI | Implemented; not published |
-| Minimal `core-api` Worker (`/health`, `/ready`, `/version`) | Implemented and unit-tested |
+| Minimal `core-api` Worker (`/health`, `/ready`, `/version`) and file API | Implemented and unit-tested |
 | Read-only GitHub Releases update check | Implemented and unit-tested |
 | Automatic update executor | **Not implemented** — see [updates-and-execution](updates-and-execution.md) |
 | Administrator account, authentication, family membership | **Not implemented** |
@@ -119,7 +121,7 @@ From a checkout, replace `npx kinova-cloud` with `npm run kinova --`.
 
 - `product` version and the installer compatibility range.
 - `environments`: `development`, `staging`, `production`.
-- Components: workers (entry, compatibility date, bindings, health paths), databases (D1 name, migrations directory, schema version), buckets (R2 name, access mode), secret names.
+- Components: workers (entry, compatibility date, bindings, health paths), databases (D1 name, migrations directory, schema version), buckets (R2 name, access mode), secret names, and the per-environment `disabled` list.
 - Bindings reference component IDs; unknown IDs, duplicate IDs, dependency cycles, invalid binding targets, and incompatible versions are rejected.
 - Secrets are declared by name only. Secret values are never part of the manifest.
 
@@ -134,7 +136,7 @@ Validation reports issues with `path`, `code`, `severity`, and `message`.
 - Blocked actions make the whole plan non-applicable. For example, a public bucket policy is blocked because Kinova requires private media buckets.
 - Actions that are not implemented are labelled and never executed silently.
 
-The current development plan is three `create` actions: `kinova-core-dev` (D1), `kinova-media-dev` (private R2), and the `core-api` Worker.
+The current development plan is two `create` actions (`kinova-core-dev` D1 and the `core-api` Worker) followed by the post-deploy phase: upload the Worker secrets and apply the environment's migrations. The R2 bucket definitions stay in the manifest but are disabled in every environment.
 
 ## Cloudflare scope boundary
 
@@ -143,17 +145,17 @@ Implemented calls:
 - Token verification and permission diagnostics for Workers Scripts, D1, and R2 (read checks).
 - Account listing and discovery.
 - D1 database listing and creation.
-- R2 bucket listing and creation.
+- R2 bucket listing and creation (the provider is implemented, but the shipped manifest disables buckets).
 - Worker listing, and deployment through the Wrangler CLI executed with Node (no shell), using a generated `.kinova/wrangler.<env>.json` config. The token reaches Wrangler through the child-process environment only.
+- Worker secret upload through the Cloudflare API after the Worker exists, and ordered D1 migrations through the D1 HTTP query API, tracked in `kinova_migrations`.
 
 Not implemented, and therefore out of scope for this phase:
 
-- Applying D1 migrations or creating any schema (the manifest currently declares schema version `0`).
-- Creating or rotating application secrets beyond their declared names.
+- Administrator accounts, authentication, family membership, invitations, messaging, and E2E encryption.
+- Secret rotation after the initial upload.
 - Custom domains, routes, DNS, and TLS.
 - R2 access policies beyond private-bucket creation.
 - Deploying the React administration dashboard.
-- Administrator accounts, authentication, invitations, messaging, media APIs, and E2E encryption.
 - Rollback, deletion, and cleanup of Cloudflare resources.
 
 The installer never deletes deployed resources. Stopping the setup server removes nothing in Cloudflare.

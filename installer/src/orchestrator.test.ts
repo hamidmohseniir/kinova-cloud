@@ -55,6 +55,7 @@ class FakeProvider implements ProviderFacade {
 
 class FakeProvisioner implements Provisioner {
   readonly calls: string[] = [];
+  readonly secrets = new Map<string, string>();
 
   async createDatabase(_accountId: string, name: string): Promise<{ uuid: string }> {
     this.calls.push(`database:${name}`);
@@ -71,6 +72,21 @@ class FakeProvisioner implements Provisioner {
   ): Promise<{ url?: string; version: string }> {
     this.calls.push(`worker:${worker.id}`);
     return { url: "https://core-api.example.workers.dev", version: worker.version };
+  }
+
+  async uploadWorkerSecret(
+    _accountId: string,
+    _workerId: string,
+    name: string,
+    value: string,
+  ): Promise<void> {
+    this.calls.push(`secret:${name}`);
+    this.secrets.set(name, value);
+  }
+
+  async applyMigrations(_accountId: string, databaseName: string): Promise<string[]> {
+    this.calls.push(`migrations:${databaseName}`);
+    return ["0001_files"];
   }
 }
 
@@ -158,7 +174,15 @@ describe("SetupOrchestrator", () => {
         confirmation: "DEPLOY",
         confirmDestructive: false,
       },
-      { credentials },
+      {
+        credentials,
+        adminToken: "admin-token-for-tests",
+        storageSecrets: {
+          clientId: "client-id.apps.googleusercontent.com",
+          clientSecret: "client-secret-for-tests",
+          refreshToken: "refresh-token-for-tests",
+        },
+      },
     );
 
     expect(outcome.ok).toBe(true);
@@ -168,9 +192,23 @@ describe("SetupOrchestrator", () => {
     expect(outcome.health.every((check) => check.ok)).toBe(true);
     expect(provisioner.calls).toEqual([
       "database:kinova-core-dev",
-      "bucket:kinova-media-dev",
       "worker:core-api",
+      "secret:KINOVA_ADMIN_TOKEN",
+      "secret:GOOGLE_CLIENT_ID",
+      "secret:GOOGLE_CLIENT_SECRET",
+      "secret:GOOGLE_REFRESH_TOKEN",
+      "migrations:kinova-core-dev",
     ]);
+    expect(provisioner.secrets.get("GOOGLE_REFRESH_TOKEN")).toBe("refresh-token-for-tests");
+    expect(outcome.apply?.postDeploy).toEqual({
+      secrets: [
+        "KINOVA_ADMIN_TOKEN",
+        "GOOGLE_CLIENT_ID",
+        "GOOGLE_CLIENT_SECRET",
+        "GOOGLE_REFRESH_TOKEN",
+      ],
+      migrations: ["0001_files"],
+    });
 
     const record = await orchestrator.lastDeployment();
     expect(record?.environment).toBe("development");

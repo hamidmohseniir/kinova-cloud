@@ -3,8 +3,12 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Kinova core API Cloudflare Worker: health, readiness, and version endpoints.",
-  "main": "./src/index.ts",
+  "description": "Kinova core API Cloudflare Worker: health, readiness, version, and storage endpoints.",
+  "main": "./dist/index.js",
+  "exports": {
+    ".": "./dist/index.js",
+    "./storage": "./dist/storage/index.js"
+  },
   "scripts": {
     "build": "tsc -b",
     "dev": "wrangler dev",

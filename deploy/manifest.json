@@ -10,7 +10,7 @@
   "environments": {
     "development": {
       "description": "Local and shared development environment.",
-      "disabled": [],
+      "disabled": ["media"],
       "workers": [
         {
           "id": "core-api",
@@ -20,8 +20,7 @@
           "compatibilityDate": "2026-12-01",
           "dependsOn": [],
           "bindings": [
-            { "type": "d1", "name": "KINOVA_DB", "database": "core-db" },
-            { "type": "r2", "name": "KINOVA_MEDIA", "bucket": "media" }
+            { "type": "d1", "name": "KINOVA_DB", "database": "core-db" }
           ],
           "healthPath": "/health",
           "readyPath": "/ready"
@@ -63,7 +62,7 @@
     },
     "staging": {
       "description": "Pre-production environment for verifying releases.",
-      "disabled": [],
+      "disabled": ["media"],
       "workers": [
         {
           "id": "core-api",
@@ -73,8 +72,7 @@
           "compatibilityDate": "2026-12-01",
           "dependsOn": [],
           "bindings": [
-            { "type": "d1", "name": "KINOVA_DB", "database": "core-db" },
-            { "type": "r2", "name": "KINOVA_MEDIA", "bucket": "media" }
+            { "type": "d1", "name": "KINOVA_DB", "database": "core-db" }
           ],
           "healthPath": "/health",
           "readyPath": "/ready"
@@ -116,7 +114,7 @@
     },
     "production": {
       "description": "The family's production installation.",
-      "disabled": [],
+      "disabled": ["media"],
       "workers": [
         {
           "id": "core-api",
@@ -126,8 +124,7 @@
           "compatibilityDate": "2026-12-01",
           "dependsOn": [],
           "bindings": [
-            { "type": "d1", "name": "KINOVA_DB", "database": "core-db" },
-            { "type": "r2", "name": "KINOVA_MEDIA", "bucket": "media" }
+            { "type": "d1", "name": "KINOVA_DB", "database": "core-db" }
           ],
           "healthPath": "/health",
           "readyPath": "/ready"

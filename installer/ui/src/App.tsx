@@ -21,6 +21,7 @@ import {
 import {
   validateAdministrator,
   validateCredentials,
+  validateStorageClient,
   type AdministratorForm,
   type CredentialForm,
 } from "./lib/validation";
@@ -33,6 +34,8 @@ import type {
   EnvironmentName,
   HealthCheckResult,
   PlanResult,
+  StorageStatus,
+  StorageVerification,
   UpdateCheckResult,
   ValidationIssue,
 } from "./types";
@@ -44,6 +47,27 @@ const HELP_LINKS = {
   keys: "https://developers.cloudflare.com/fundamentals/api/get-started/keys/",
   tokens: "https://developers.cloudflare.com/fundamentals/api/get-started/create-token/",
 };
+
+const GOOGLE_HELP_LINKS = {
+  console: "https://console.cloud.google.com/",
+  driveApi: "https://console.cloud.google.com/apis/library/drive.googleapis.com",
+  credentials: "https://console.cloud.google.com/apis/credentials",
+};
+
+function formatBytes(bytes: number | null, language: Language): string {
+  if (bytes === null) return "—";
+  const units = ["B", "KB", "MB", "GB", "TB"];
+  let value = bytes;
+  let index = 0;
+  while (value >= 1024 && index < units.length - 1) {
+    value /= 1024;
+    index += 1;
+  }
+  const formatted = new Intl.NumberFormat(language === "fa" ? "fa-IR" : "en-US", {
+    maximumFractionDigits: 1,
+  }).format(value);
+  return `${formatted} ${units[index]}`;
+}
 
 interface RequestFailure {
   status: number | null;
@@ -418,6 +442,22 @@ export function App() {
   const [accountError, setAccountError] = useState<RequestFailure | null>(null);
   const [helpOpen, setHelpOpen] = useState(false);
 
+  const [storage, setStorage] = useState<StorageStatus | null>(null);
+  const [storageLoading, setStorageLoading] = useState(false);
+  const [storageError, setStorageError] = useState<RequestFailure | null>(null);
+  const [storageNotice, setStorageNotice] = useState<"connected" | "denied" | "error" | null>(
+    null,
+  );
+  const [storageClientId, setStorageClientId] = useState("");
+  const [storageClientSecret, setStorageClientSecret] = useState("");
+  const [storageFormErrors, setStorageFormErrors] = useState<
+    ReturnType<typeof validateStorageClient>["errors"]
+  >({});
+  const [storageBusy, setStorageBusy] = useState<"connect" | "disconnect" | "test" | null>(null);
+  const [storageTest, setStorageTest] = useState<StorageVerification | null>(null);
+  const [storageTestError, setStorageTestError] = useState<RequestFailure | null>(null);
+  const [copied, setCopied] = useState<"redirect" | "token" | null>(null);
+
   const [admin, setAdmin] = useState<AdministratorForm>({
     email: "",
     name: "",
@@ -487,6 +527,96 @@ export function App() {
       setPlanLoading(false);
     }
   }, [environment]);
+
+  const loadStorage = useCallback(async () => {
+    setStorageLoading(true);
+    setStorageError(null);
+    try {
+      setStorage(await api.storageStatus());
+    } catch (error) {
+      setStorageError(failureOf(error));
+    } finally {
+      setStorageLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const result = params.get("storage");
+    if (!result) return;
+    window.history.replaceState({}, "", window.location.pathname);
+    if (result === "connected" || result === "denied" || result === "error") {
+      setStorageNotice(result);
+    }
+    setStep("storage");
+  }, []);
+
+  useEffect(() => {
+    if (step === "storage") void loadStorage();
+  }, [step, loadStorage]);
+
+  const copyText = async (text: string, target: "redirect" | "token"): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(target);
+      window.setTimeout(() => setCopied(null), 2000);
+    } catch {
+      // Clipboard access may be denied; the value stays selectable on screen.
+    }
+  };
+
+  const handleStorageConnect = async (useStoredClient: boolean): Promise<void> => {
+    setStorageError(null);
+    setStorageTest(null);
+    setStorageTestError(null);
+    if (!useStoredClient) {
+      const validation = validateStorageClient(
+        { clientId: storageClientId, clientSecret: storageClientSecret },
+        t.validation,
+      );
+      setStorageFormErrors(validation.errors);
+      if (!validation.ok) return;
+    }
+    setStorageBusy("connect");
+    try {
+      const result = useStoredClient
+        ? await api.storageBegin()
+        : await api.storageBegin(storageClientId.trim(), storageClientSecret);
+      setStorageClientSecret("");
+      window.location.assign(result.authUrl);
+    } catch (error) {
+      setStorageError(failureOf(error));
+      setStorageBusy(null);
+    }
+  };
+
+  const handleStorageDisconnect = async (): Promise<void> => {
+    setStorageBusy("disconnect");
+    setStorageError(null);
+    setStorageTest(null);
+    setStorageTestError(null);
+    try {
+      setStorage(await api.storageDisconnect());
+      setStorageNotice(null);
+    } catch (error) {
+      setStorageError(failureOf(error));
+    } finally {
+      setStorageBusy(null);
+    }
+  };
+
+  const handleStorageTest = async (): Promise<void> => {
+    setStorageBusy("test");
+    setStorageTest(null);
+    setStorageTestError(null);
+    try {
+      setStorageTest(await api.storageTest());
+    } catch (error) {
+      setStorageTestError(failureOf(error));
+    } finally {
+      setStorageBusy(null);
+    }
+  };
 
   const invalidateCredentials = (): void => {
     if (!diagnostics && !selectedAccountId) return;
@@ -616,10 +746,25 @@ export function App() {
     setDeployError(null);
     setUpdateState({ loading: false });
     setHelpOpen(false);
+    setStorage(null);
+    setStorageLoading(false);
+    setStorageError(null);
+    setStorageNotice(null);
+    setStorageClientId("");
+    setStorageClientSecret("");
+    setStorageFormErrors({});
+    setStorageBusy(null);
+    setStorageTest(null);
+    setStorageTestError(null);
+    setCopied(null);
     void loadEnvironment();
   };
 
   const requiredOk = checks !== null && checks.every((check) => check.ok || !check.required);
+  const storageConnected = storage?.connected === true;
+  const storageQuota = storage?.quota ?? null;
+  const redirectUri =
+    storage?.redirectUri ?? `${window.location.origin}/api/storage/google/callback`;
   const selectedAccount =
     diagnostics?.accounts.find((entry) => entry.account.id === selectedAccountId) ?? null;
   const accountReady = diagnostics?.credentialsValid === true && selectedAccount !== null;
@@ -897,11 +1042,274 @@ export function App() {
                   type="button"
                   className="button primary"
                   disabled={!accountReady}
+                  onClick={() => setStep("storage")}
+                >
+                  {t.common.continue}
+                </button>
+              </div>
+            </section>
+          ) : null}
+
+          {step === "storage" ? (
+            <section className="card">
+              <div className="card-head">
+                <h2>{t.storage.title}</h2>
+                <StatusBadge ok={storageConnected}>
+                  {storageConnected
+                    ? t.storage.statusConnected
+                    : storage?.lastError?.code === "reconnect-required"
+                      ? t.storage.statusReconnect
+                      : t.storage.statusDisconnected}
+                </StatusBadge>
+              </div>
+              <p className="muted">{t.storage.intro}</p>
+              <p className="muted small">
+                {t.storage.provider}: <span className="mono">{t.storage.providerName}</span>
+              </p>
+
+              {storageNotice ? (
+                <p
+                  className={`callout ${
+                    storageNotice === "connected" ? "callout-ok" : "callout-warning"
+                  }`}
+                >
+                  {t.storage.notice[storageNotice]}
+                </p>
+              ) : null}
+              {storageLoading ? <p className="loading">{t.common.loading}</p> : null}
+              {storageError ? <ErrorNotice failure={storageError} t={t} /> : null}
+
+              <details className="technical-details">
+                <summary>{t.storage.helpTitle}</summary>
+                <p className="muted small">{t.storage.helpIntro}</p>
+                <ol className="help-steps">
+                  {t.storage.helpSteps.map((item) => (
+                    <li key={item}>{item}</li>
+                  ))}
+                </ol>
+                <div className="help-links">
+                  <a href={GOOGLE_HELP_LINKS.console} target="_blank" rel="noopener noreferrer">
+                    {t.storage.consoleLink}
+                  </a>
+                  <a href={GOOGLE_HELP_LINKS.driveApi} target="_blank" rel="noopener noreferrer">
+                    {t.storage.driveApiLink}
+                  </a>
+                  <a
+                    href={GOOGLE_HELP_LINKS.credentials}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {t.storage.credentialsLink}
+                  </a>
+                </div>
+                <div className="redirect-row">
+                  <span className="muted small">{t.storage.redirectLabel}</span>
+                  <code className="mono ltr-text">{redirectUri}</code>
+                  <button
+                    type="button"
+                    className="button"
+                    onClick={() => void copyText(redirectUri, "redirect")}
+                  >
+                    {copied === "redirect" ? t.storage.copied : t.storage.copy}
+                  </button>
+                </div>
+                <p className="muted small">{t.storage.copyManual}</p>
+              </details>
+
+              {storageConnected && storage ? (
+                <div className="diagnostics">
+                  <p>
+                    {t.storage.account}:{" "}
+                    <strong>
+                      {storage.account.displayName ?? storage.account.email ?? t.common.none}
+                    </strong>
+                    {storage.account.displayName && storage.account.email ? (
+                      <span className="muted mono ltr-text"> · {storage.account.email}</span>
+                    ) : null}
+                  </p>
+
+                  {storageQuota ? (
+                    <>
+                      <div className="quota-head">
+                        <span>{t.storage.quota}</span>
+                        <span className="mono ltr-text">
+                          {storageQuota.limitBytes === null
+                            ? t.storage.quotaUnlimited
+                            : t.storage.quotaUsage(
+                                formatBytes(storageQuota.usageBytes, language),
+                                formatBytes(storageQuota.limitBytes, language),
+                              )}
+                        </span>
+                      </div>
+                      <div
+                        className="quota-track"
+                        role="progressbar"
+                        aria-valuemin={0}
+                        aria-valuemax={100}
+                        aria-valuenow={storageQuota.usedPercent ?? 0}
+                      >
+                        <div
+                          className={`quota-fill quota-${storageQuota.warningLevel}`}
+                          style={{ width: `${storageQuota.usedPercent ?? 0}%` }}
+                        />
+                      </div>
+                      <p className="muted small">
+                        {storageQuota.remainingBytes !== null
+                          ? `${t.storage.quotaRemaining(
+                              formatBytes(storageQuota.remainingBytes, language),
+                            )} · `
+                          : ""}
+                        {t.storage.quotaShared}
+                      </p>
+                      <p
+                        className={`callout ${
+                          storageQuota.warningLevel === "ok"
+                            ? "callout-ok"
+                            : storageQuota.warningLevel === "warning"
+                              ? "callout-warning"
+                              : "callout-error"
+                        }`}
+                      >
+                        {t.storage.warning[storageQuota.warningLevel]}
+                      </p>
+                    </>
+                  ) : null}
+
+                  {storage.folderId ? (
+                    <p className="muted small">
+                      {t.storage.folder}: <span className="mono">{storage.folderId}</span>
+                    </p>
+                  ) : null}
+                  {storage.lastError ? (
+                    <p className="callout callout-warning">
+                      {t.storage.lastError}:{" "}
+                      <span className="mono ltr-text">{storage.lastError.code}</span>
+                    </p>
+                  ) : null}
+                  {storageTest ? (
+                    <p className="callout callout-ok">{t.storage.testOk(storageTest.fileName)}</p>
+                  ) : null}
+                  {storageTestError ? <ErrorNotice failure={storageTestError} t={t} /> : null}
+
+                  <div className="actions">
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={storageBusy !== null}
+                      onClick={() => void handleStorageTest()}
+                    >
+                      {storageBusy === "test" ? t.storage.testing : t.storage.test}
+                    </button>
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={storageBusy !== null}
+                      onClick={() => void handleStorageConnect(true)}
+                    >
+                      {storageBusy === "connect" ? t.storage.connecting : t.storage.changeAccount}
+                    </button>
+                    <button
+                      type="button"
+                      className="button"
+                      disabled={storageBusy !== null}
+                      onClick={() => void handleStorageDisconnect()}
+                    >
+                      {storageBusy === "disconnect" ? t.storage.disconnecting : t.storage.disconnect}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="diagnostics">
+                  {storage?.configured ? (
+                    <>
+                      <p className="callout callout-warning">
+                        {storage.lastError?.code === "reconnect-required"
+                          ? t.storage.reconnectRequired
+                          : t.storage.configuredHint}
+                      </p>
+                      <div className="actions">
+                        <button
+                          type="button"
+                          className="button primary"
+                          disabled={storageBusy !== null}
+                          onClick={() => void handleStorageConnect(true)}
+                        >
+                          {storageBusy === "connect" ? t.storage.connecting : t.storage.reconnect}
+                        </button>
+                      </div>
+                    </>
+                  ) : null}
+
+                  <details className="technical-details" open={!storage?.configured}>
+                    <summary>{t.storage.clientId}</summary>
+                    <div className="field-grid">
+                      <label className="field">
+                        <span>{t.storage.clientId}</span>
+                        <input
+                          type="text"
+                          dir="ltr"
+                          className="ltr-input"
+                          autoComplete="off"
+                          spellCheck={false}
+                          value={storageClientId}
+                          placeholder={t.storage.clientIdPlaceholder}
+                          aria-invalid={Boolean(storageFormErrors.clientId)}
+                          onChange={(event) => setStorageClientId(event.target.value)}
+                        />
+                        {storageFormErrors.clientId ? (
+                          <span className="field-error">{storageFormErrors.clientId}</span>
+                        ) : null}
+                      </label>
+                      <label className="field">
+                        <span>{t.storage.clientSecret}</span>
+                        <input
+                          type="password"
+                          dir="ltr"
+                          className="ltr-input"
+                          autoComplete="off"
+                          spellCheck={false}
+                          value={storageClientSecret}
+                          placeholder={t.storage.clientSecretPlaceholder}
+                          aria-invalid={Boolean(storageFormErrors.clientSecret)}
+                          onChange={(event) => setStorageClientSecret(event.target.value)}
+                        />
+                        {storageFormErrors.clientSecret ? (
+                          <span className="field-error">{storageFormErrors.clientSecret}</span>
+                        ) : null}
+                      </label>
+                    </div>
+                    <p className="muted small">{t.storage.secretsNotStored}</p>
+                    <div className="actions">
+                      <button
+                        type="button"
+                        className="button primary"
+                        disabled={storageBusy !== null}
+                        onClick={() => void handleStorageConnect(false)}
+                      >
+                        {storageBusy === "connect" ? t.storage.connecting : t.storage.connect}
+                      </button>
+                    </div>
+                  </details>
+                </div>
+              )}
+
+              <p className="muted small">{t.storage.security}</p>
+              <div className="actions">
+                <button type="button" className="button" onClick={() => setStep("cloudflare")}>
+                  {t.common.back}
+                </button>
+                <button
+                  type="button"
+                  className="button primary"
+                  disabled={!storageConnected}
                   onClick={() => setStep("administrator")}
                 >
                   {t.common.continue}
                 </button>
               </div>
+              {!storageConnected ? (
+                <p className="callout callout-warning">{t.storage.required}</p>
+              ) : null}
             </section>
           ) : null}
 
@@ -967,7 +1375,7 @@ export function App() {
                 <p className="callout callout-ok">{t.admin.verified}</p>
               ) : null}
               <div className="actions">
-                <button type="button" className="button" onClick={() => setStep("cloudflare")}>
+                <button type="button" className="button" onClick={() => setStep("storage")}>
                   {t.common.back}
                 </button>
                 <button type="button" className="button primary" onClick={handleAdminContinue}>
@@ -1217,6 +1625,47 @@ export function App() {
                   ))}
                 </tbody>
               </table>
+
+              {outcome.apply?.postDeploy ? (
+                <>
+                  <h3>{t.result.postDeploy}</h3>
+                  <p className="muted small">
+                    {t.result.secretsUploaded}: {outcome.apply.postDeploy.secrets.length} ·{" "}
+                    {t.result.migrationsApplied}: {outcome.apply.postDeploy.migrations.length}
+                  </p>
+                  {outcome.apply.postDeploy.secrets.length > 0 ? (
+                    <ul className="plain-list mono">
+                      {outcome.apply.postDeploy.secrets.map((name) => (
+                        <li key={name}>{name}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {outcome.apply.postDeploy.migrations.length > 0 ? (
+                    <ul className="plain-list mono">
+                      {outcome.apply.postDeploy.migrations.map((version) => (
+                        <li key={version}>{version}</li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </>
+              ) : null}
+
+              {outcome.adminToken ? (
+                <div className="token-panel">
+                  <h3>{t.result.adminToken}</h3>
+                  <p className="callout callout-warning">{t.result.adminTokenNote}</p>
+                  <div className="redirect-row">
+                    <code className="mono ltr-text">{outcome.adminToken}</code>
+                    <button
+                      type="button"
+                      className="button"
+                      onClick={() => void copyText(outcome.adminToken ?? "", "token")}
+                    >
+                      {copied === "token" ? t.result.copied : t.result.copy}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
 
               <h3>{t.result.health}</h3>
               <HealthTable results={outcome.health} t={t} />

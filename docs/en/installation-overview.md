@@ -35,11 +35,12 @@ After a maintainer publishes the package, `npx kinova-cloud install` is the inte
 1. **Environment checks.** Node.js, npm, the operating system, the manifest, the Worker source, and the built UI are checked locally.
 2. **Cloudflare credentials.** You paste a scoped API Token. It stays in the local server's memory; it is never written to disk, browser storage, URLs, or logs.
 3. **Validation.** The installer verifies the token, lists accessible accounts, and checks read permissions for Workers Scripts, D1, and R2.
-4. **Administrator form.** Name, email, and password are validated in the browser. No administrator account is created in this phase; the values are not stored or provisioned.
-5. **Plan review.** The installer shows exactly what it intends to create (`create`), update, reuse, skip, or block for the chosen environment.
-6. **Explicit confirmation.** Deployment starts only after you type `DEPLOY`.
-7. **Deployment and health checks.** It creates the environment's D1 database and private R2 bucket, deploys the `core-api` Worker through Wrangler with a generated config, then calls the real `/health` and `/ready` endpoints. A failed readiness check is reported as `degraded`, not as success.
-8. **Result summary.** You see the Worker URL, the applied actions, health results, and a read-only update check.
+4. **Google Drive storage.** Paste a Google OAuth client ID and secret created in the Google Cloud console, add the shown redirect URI, then sign in with the Google account that should own the files. Google Drive is the default storage. The refresh token stays in the local server's memory until deployment.
+5. **Administrator form.** Name, email, and password are validated in the browser. No administrator account is created in this phase; the values are not stored or provisioned.
+6. **Plan review.** The installer shows exactly what it intends to create (`create`), update, reuse, skip, or block for the chosen environment.
+7. **Explicit confirmation.** Deployment starts only after you type `DEPLOY`.
+8. **Deployment and health checks.** It creates the environment's D1 database, deploys the `core-api` Worker through Wrangler with a generated config, uploads the Worker secrets (temporary administrator token and Google OAuth credentials), applies the ordered D1 migrations, then calls the real `/health` and `/ready` endpoints. A failed readiness check is reported as `degraded`, not as success.
+9. **Result summary.** You see the Worker URL, the applied actions and migrations, the temporary administrator token to copy, health results, and a read-only update check.
 
 The last deployment is recorded in `.kinova/state.json` under the current working directory, with non-secret data only (environment, versions, account ID, resource actions, Worker URL, health results). `kinova status` reads it.
 

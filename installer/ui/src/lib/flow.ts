@@ -1,6 +1,7 @@
 export const STEP_IDS = [
   "environment",
   "cloudflare",
+  "storage",
   "administrator",
   "review",
   "deploy",

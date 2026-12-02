@@ -6,6 +6,9 @@ import type {
   EnvironmentCheck,
   EnvironmentName,
   PlanResult,
+  StorageBeginResult,
+  StorageStatus,
+  StorageVerification,
   UpdateCheckResult,
 } from "./types";
 
@@ -99,6 +102,31 @@ export const api = {
 
   async deployment(): Promise<{ deployment: DeploymentRecord | null }> {
     return request("/api/deployment", "GET");
+  },
+
+  async storageStatus(): Promise<StorageStatus> {
+    return request("/api/storage/status", "GET");
+  },
+
+  async storageBegin(
+    clientId?: string,
+    clientSecret?: string,
+  ): Promise<StorageBeginResult> {
+    return request(
+      "/api/storage/google/begin",
+      "POST",
+      clientId !== undefined || clientSecret !== undefined
+        ? { clientId, clientSecret }
+        : {},
+    );
+  },
+
+  async storageDisconnect(): Promise<StorageStatus> {
+    return request("/api/storage/google/disconnect", "POST", {});
+  },
+
+  async storageTest(): Promise<StorageVerification> {
+    return request("/api/storage/google/test", "POST", {});
   },
 
   async updateCheck(): Promise<UpdateCheckResult> {

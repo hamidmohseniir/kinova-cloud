@@ -17,6 +17,7 @@
   },
   "dependencies": {
     "@kinova/cloudflare": "0.1.0",
+    "@kinova/core-api": "0.1.0",
     "@kinova/manifest": "0.1.0",
     "@kinova/update": "0.1.0",
     "wrangler": "4.170.0",

@@ -4,10 +4,20 @@ export const UPDATE_CONTRACT_VERSION = 1;
 
 export interface CoreApiEnv {
   KINOVA_DB?: D1Database;
+  KINOVA_MEDIA?: R2Bucket;
   SERVICE_VERSION?: string;
   GIT_SHA?: string;
   GIT_REF?: string;
   KINOVA_ENVIRONMENT?: string;
+  KINOVA_ADMIN_TOKEN?: string;
+  KINOVA_MAX_UPLOAD_BYTES?: string;
+  KINOVA_QUOTA_WARN_PERCENT?: string;
+  KINOVA_QUOTA_CRITICAL_PERCENT?: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  GOOGLE_REFRESH_TOKEN?: string;
+  GOOGLE_REDIRECT_URI?: string;
+  GOOGLE_DRIVE_FOLDER?: string;
 }
 
 export interface BuildInfo {

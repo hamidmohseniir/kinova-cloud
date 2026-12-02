@@ -37,7 +37,7 @@ The Android client is **not** part of this repository; it will live in a separat
 | Admin UI           | React, TypeScript, Vite                            |
 | Backend runtime    | Cloudflare Workers                                 |
 | Relational data    | Cloudflare D1                                      |
-| Object / media     | Cloudflare R2 (private buckets)                    |
+| Object / media     | Google Drive (private folder via the Worker); R2 kept as an optional future provider |
 | Provisioning       | Wrangler + supported Cloudflare APIs               |
 | API contracts      | OpenAPI                                            |
 | Quality            | Tests, validation, CI                              |
@@ -53,7 +53,7 @@ These are **logical** modules. They do not each require a separate Worker. Sever
 4. **Authentication and private family membership.** Identity, sessions, and role separation (administrator vs. member).
 5. **Invitation, link, and QR-based device onboarding.** Scoped, expiring, revocable invitations delivered as links or QR codes.
 6. **Messaging API.** Private messaging, gated behind a real end-to-end encryption design.
-7. **Media API and storage policies.** Private R2 objects with explicit access policies.
+7. **Media API and storage policies.** Private files in the family's own Google Drive, reachable only through the Worker file API; files are never public or anonymously readable.
 8. **Administrative API.** Privileged operations, kept separate from member-facing APIs.
 9. **React administration dashboard.** The web control panel for setup and management.
 10. **Quota monitoring and scheduled jobs.** Scheduled maintenance, quota accounting, and housekeeping.
@@ -65,17 +65,17 @@ These are **logical** modules. They do not each require a separate Worker. Sever
 
 | Module | Phase 1 state |
 | --- | --- |
-| Bootstrap installer and deployment engine | Implemented for D1, private R2, and one Worker; not live-verified |
+| Bootstrap installer and deployment engine | Implemented for D1, one Worker, post-deploy secrets, migrations, and the Google Drive OAuth connection; not live-verified |
 | Cloudflare account and resource validation | Implemented: token, account, permission diagnostics, inventory |
-| Core API | Health-only Worker (`/health`, `/ready`, `/version`) |
+| Core API | Health/version endpoints plus the file API (upload, list, download, delete, quota) guarded by an administrator token |
 | Authentication and private family membership | Not started |
 | Invitation, link, and QR onboarding | Not started |
 | Messaging API | Not started |
-| Media API and storage policies | Not started (private buckets are created) |
+| Media API and storage policies | Storage foundation implemented: Google Drive provider, D1 metadata, quota thresholds; member authentication still pending |
 | Administrative API | Not started |
 | React administration dashboard | Not started; the Phase 1 React UI is a local setup interface, not the dashboard |
-| Quota monitoring and scheduled jobs | Not started |
-| Database migration management | Manifest declares migration metadata; no migrations are applied |
+| Quota monitoring and scheduled jobs | Drive quota is reported by the file API; scheduled jobs not started |
+| Database migration management | Ordered SQL migrations are applied by the installer after deployment and tracked in `kinova_migrations` |
 | Health checks, diagnostics, deployment history, recovery | Health checks and last-deployment state implemented; recovery not started |
 | Native Android client | Not started (separate repository) |
 
@@ -88,7 +88,7 @@ Administrator machine                         Cloudflare account (family-owned)
 ┌──────────────────────────────┐               ┌───────────────────────────────┐
 │ Installer CLI (Node.js)      │ ── deploy ──▶ │ Workers (backend APIs)        │
 │ Loopback setup server        │               │ D1 (relational data)          │
-│  • browser setup UI          │               │ R2 (private media/objects)    │
+│  • browser setup UI          │               │ Google Drive (family files)   │
 │  • credential input          │               └───────────────────────────────┘
 │  • validation                │
 │  • plan / explicit confirm   │               Admin dashboard deployed later
@@ -122,7 +122,8 @@ Administrator machine                         Cloudflare account (family-owned)
 - Repository structure and bilingual documentation.
 - npm-workspaces toolchain with strict TypeScript, Zod, Vitest, and Vite.
 - Typed deployment manifest, runtime validation, and a deterministic planner.
-- Cloudflare provider foundation: token verification, account discovery, permission diagnostics, inventory, plan/apply separation, D1/R2 creation, and Wrangler deployment via Node without a shell.
+- Cloudflare provider foundation: token verification, account discovery, permission diagnostics, inventory, plan/apply separation, D1 creation, Worker secret upload, post-deploy migrations, and Wrangler deployment via Node without a shell.
+- Google Drive file storage: shared provider package, Worker file API with D1 metadata and quota, and an installer OAuth step that keeps tokens server-side and uploads them as Worker secrets.
 - Loopback graphical setup server and React setup interface.
 - Minimal `core-api` Worker with `/health`, `/ready`, and `/version`.
 - Read-only GitHub Releases update checker and version/compatibility contracts.
