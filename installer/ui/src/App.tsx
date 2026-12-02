@@ -1705,7 +1705,9 @@ export function App() {
                   {(outcome.apply?.applied ?? []).map((action) => (
                     <tr key={`${action.type}-${action.id}`}>
                       <td>
-                        {t.result.appliedStatuses[action.status] ?? action.status}
+                        {action.action === "provided"
+                          ? t.result.appliedStatuses.provided
+                          : t.result.appliedStatuses[action.status] ?? action.status}
                       </td>
                       <td className="mono">{action.type}</td>
                       <td className="mono">{action.id}</td>

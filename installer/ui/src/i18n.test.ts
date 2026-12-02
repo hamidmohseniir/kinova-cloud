@@ -94,6 +94,12 @@ describe("localized plan copy", () => {
     expect(planActionReason(action, "fa")).toContain("Google Drive");
   });
 
+  it("labels provider-covered results separately from rejected ones", () => {
+    expect(copy.en.result.appliedStatuses.provided).toBe("provided");
+    expect(copy.fa.result.appliedStatuses.provided).toBe("تأمین‌شده");
+    expect(copy.fa.result.appliedStatuses.skipped).toBe("رد شد");
+  });
+
   it("translates update reasons", () => {
     expect(updateReason("Version 1.5.0 is available.", "en")).toBe(
       "Version 1.5.0 is available.",

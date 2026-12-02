@@ -347,7 +347,8 @@ async function runStatus(runtime: CliRuntime, args: ParsedArgs): Promise<number>
   runtime.out(`Deployed at: ${record.deployedAt}`);
   if (record.workerUrl) runtime.out(`Worker URL: ${record.workerUrl}`);
   for (const action of record.applied) {
-    runtime.out(`  ${action.status} ${action.type} ${action.id}`);
+    const status = action.action === "provided" ? "provided" : action.status;
+    runtime.out(`  ${status} ${action.type} ${action.id}`);
   }
   for (const check of record.health) {
     runtime.out(`  health ${check.path}: ${check.ok ? "ok" : "failed"}`);
