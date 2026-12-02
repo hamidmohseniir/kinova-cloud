@@ -1474,6 +1474,37 @@ export function App() {
                       ) : null}
                     </>
                   ) : null}
+                  {planResult.storage ? (
+                    <div className="audit-storage">
+                      <h3>{t.review.storageTitle}</h3>
+                      <p>
+                        <span className="mono">{t.storage.providerName}</span>{" "}
+                        <StatusBadge ok={planResult.storage.ok}>
+                          {planResult.storage.ok ? t.common.valid : t.common.invalid}
+                        </StatusBadge>
+                      </p>
+                      {planResult.storage.ok ? (
+                        <p className="muted small">
+                          {planResult.storage.account.email
+                            ? t.review.storageOk(planResult.storage.account.email)
+                            : t.review.storageNoAccount}
+                          {planResult.storage.quota?.usedPercent != null
+                            ? ` · ${t.review.storageQuota(planResult.storage.quota.usedPercent)}`
+                            : ""}
+                        </p>
+                      ) : (
+                        <div className="callout callout-error">
+                          <p>{t.review.storageBlocked}</p>
+                          {planResult.storage.error ? (
+                            <p className="muted small">
+                              {t.review.storageErrorLabel}:{" "}
+                              <span className="mono ltr-text">{planResult.storage.error}</span>
+                            </p>
+                          ) : null}
+                        </div>
+                      )}
+                    </div>
+                  ) : null}
                 </>
               ) : null}
               <div className="actions">
@@ -1487,6 +1518,7 @@ export function App() {
                     !canApplyPlan(plan) ||
                     planLoading ||
                     planResult?.validation.ok !== true ||
+                    (planResult?.storage != null && planResult.storage.ok !== true) ||
                     (plan?.requiresConfirmation === true && !confirmDestructive)
                   }
                   onClick={() => setStep("deploy")}

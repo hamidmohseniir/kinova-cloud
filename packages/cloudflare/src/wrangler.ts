@@ -106,9 +106,10 @@ export class WranglerWorkerDeployer implements WorkerDeployer {
   async #buildConfig(accountId: string): Promise<{ path: string; config: unknown }> {
     const { environment, environmentName, worker, resources, cwd, resourceRoot, stateDir } =
       this.#options;
+    const needsBuckets = worker.bindings.some((binding) => binding.type === "r2");
     const [databases, buckets] = await Promise.all([
       resources.listD1Databases(accountId),
-      resources.listR2Buckets(accountId),
+      needsBuckets ? resources.listR2Buckets(accountId) : Promise.resolve([]),
     ]);
     const databaseByName = new Map(databases.map((entry) => [entry.name, entry.uuid]));
     const bucketNames = new Set(buckets.map((entry) => entry.name));

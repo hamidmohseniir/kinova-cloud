@@ -105,6 +105,44 @@ describe("WranglerWorkerDeployer", () => {
     }
   });
 
+  it("skips the R2 bucket lookup for workers without R2 bindings", async () => {
+    const stateDir = await mkdtemp(join(tmpdir(), "kinova-wrangler-"));
+    const listR2Buckets = vi.fn(async () => {
+      throw new Error("R2 must not be queried when no binding uses it");
+    });
+    const workerWithoutBuckets: WorkerComponent = {
+      ...worker,
+      bindings: [{ type: "d1", name: "KINOVA_DB", database: "core-db" }],
+    };
+    try {
+      const deployer = new WranglerWorkerDeployer({
+        cwd: stateDir,
+        stateDir,
+        credentials: { mode: "apiToken", token: TOKEN },
+        environmentName: "development",
+        environment: { ...environment, buckets: [] },
+        worker: workerWithoutBuckets,
+        resources: {
+          listD1Databases: async () => [{ uuid: "d1-uuid-123", name: "kinova-core" }],
+          listR2Buckets,
+        },
+        runner: async () => ({ code: 0, stdout: "Deployed to https://core-api.family.workers.dev", stderr: "" }),
+        wranglerCliPath: "/test/wrangler-cli.js",
+      });
+
+      await expect(
+        deployer.deploy("acc-1", { id: "core-api", version: "0.1.0" }),
+      ).resolves.toMatchObject({ version: "0.1.0" });
+      expect(listR2Buckets).not.toHaveBeenCalled();
+      const config = JSON.parse(
+        await readFile(join(stateDir, "wrangler.development.json"), "utf8"),
+      ) as { r2_buckets?: unknown };
+      expect(config.r2_buckets).toBeUndefined();
+    } finally {
+      await rm(stateDir, { recursive: true, force: true });
+    }
+  });
+
   it("uses Global API Key environment variables without passing the key as a token", () => {
     const env = buildCloudflareEnv(
       {

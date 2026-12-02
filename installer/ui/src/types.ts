@@ -87,6 +87,7 @@ export interface PlanResult {
   validation: CompatibilitySummary;
   plan: DeploymentPlan | null;
   error?: string;
+  storage?: StorageAudit | null;
 }
 
 export interface HealthCheckResult {
@@ -171,6 +172,16 @@ export interface StorageStatus {
   criticalPercent: number;
   lastError: { code: string; message: string } | null;
   redirectUri?: string;
+}
+
+export interface StorageAudit {
+  provider: "googleDrive";
+  ok: boolean;
+  connected: boolean;
+  folderVerified: boolean;
+  account: { email?: string; displayName?: string };
+  quota: StorageQuotaSummary | null;
+  error: string | null;
 }
 
 export interface StorageBeginResult {

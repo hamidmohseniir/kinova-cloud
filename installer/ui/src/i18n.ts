@@ -364,6 +364,13 @@ const en = {
     notImplemented: "not implemented",
     blocked:
       "This plan is blocked and cannot be applied. Resolve the blocked actions first.",
+    storageTitle: "Storage provider",
+    storageOk: (account: string) => `Google Drive verified as ${account}.`,
+    storageNoAccount: "Google Drive connection verified.",
+    storageQuota: (usedPercent: number) => `Google Drive quota in use: ${usedPercent}%.`,
+    storageBlocked:
+      "Google Drive must be connected and verified before deployment. Reconnect it in the storage step.",
+    storageErrorLabel: "Storage check error",
     destructiveConfirm: (count: number) =>
       `I understand this plan contains destructive changes (${count}) and want to review the confirmation step.`,
     continueToConfirmation: "Continue to confirmation",
@@ -848,6 +855,13 @@ const fa: Copy = {
     destructive: "تخریبی",
     notImplemented: "پیاده‌سازی نشده",
     blocked: "این نقشه مسدود است و اجرا نمی‌شود. ابتدا عملیات مسدود را برطرف کنید.",
+    storageTitle: "سرویس ذخیره‌سازی",
+    storageOk: (account) => `Google Drive با حساب ${account} تأیید شد.`,
+    storageNoAccount: "اتصال Google Drive تأیید شد.",
+    storageQuota: (usedPercent) => `سهمیه مصرف‌شده Google Drive: ${usedPercent}٪.`,
+    storageBlocked:
+      "پیش از استقرار، اتصال Google Drive باید برقرار و تأیید شود. آن را در مرحله فضای ذخیره‌سازی دوباره متصل کنید.",
+    storageErrorLabel: "خطای بررسی ذخیره‌سازی",
     destructiveConfirm: (count) =>
       `می‌دانم این نقشه ${count} تغییر تخریبی دارد و می‌خواهم مرحله تأیید را ببینم.`,
     continueToConfirmation: "ادامه به تأیید",

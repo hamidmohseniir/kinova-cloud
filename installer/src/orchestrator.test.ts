@@ -5,8 +5,10 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type {
   CloudflareCredentials,
+  DiagnoseOptions,
   DiagnosticsReport,
   Inventory,
+  InventoryOptions,
   Provisioner,
 } from "@kinova/cloudflare";
 import type { Manifest } from "@kinova/manifest";
@@ -35,10 +37,15 @@ function fakeDiagnostics(): DiagnosticsReport {
 }
 
 class FakeProvider implements ProviderFacade {
-  readonly inventoryCalls: string[] = [];
+  readonly inventoryCalls: { accountId: string; options?: InventoryOptions }[] = [];
+  readonly diagnoseOptions: (DiagnoseOptions | undefined)[] = [];
   readonly discoverAccountCalls: (string | undefined)[] = [];
 
-  async diagnose(): Promise<DiagnosticsReport> {
+  async diagnose(
+    _preferredAccountId?: string,
+    options?: DiagnoseOptions,
+  ): Promise<DiagnosticsReport> {
+    this.diagnoseOptions.push(options);
     return fakeDiagnostics();
   }
 
@@ -47,8 +54,8 @@ class FakeProvider implements ProviderFacade {
     return { id: "account-1", name: "Test Account" };
   }
 
-  async inventory(accountId: string): Promise<Inventory> {
-    this.inventoryCalls.push(accountId);
+  async inventory(accountId: string, options?: InventoryOptions): Promise<Inventory> {
+    this.inventoryCalls.push({ accountId, options });
     return { databases: [], buckets: [], workers: [] };
   }
 }
@@ -127,9 +134,12 @@ describe("SetupOrchestrator", () => {
     const { orchestrator, provider } = await makeOrchestrator();
     const report = await orchestrator.validateCloudflare(credentials);
     expect(report.tokenValid).toBe(true);
+    expect(provider.diagnoseOptions).toEqual([{ checkR2: false }]);
     const result = await orchestrator.plan("development", { credentials });
     expect(result.plan?.observedSource).toBe("cloudflare");
-    expect(provider.inventoryCalls).toEqual(["account-1"]);
+    expect(provider.inventoryCalls).toEqual([
+      { accountId: "account-1", options: { buckets: false } },
+    ]);
   });
 
   it("passes the configured account ID to account discovery", async () => {

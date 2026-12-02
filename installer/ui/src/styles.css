@@ -974,6 +974,14 @@ th {
   margin-top: 1.2rem;
 }
 
+.audit-storage {
+  margin-top: 1.2rem;
+}
+
+.audit-storage h3 {
+  margin-bottom: 0.4rem;
+}
+
 @media (prefers-reduced-motion: reduce) {
   * {
     transition: none !important;

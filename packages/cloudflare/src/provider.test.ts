@@ -231,6 +231,65 @@ describe("CloudflareApi", () => {
     expect(JSON.stringify(report)).not.toContain(TOKEN);
   });
 
+  it("skips R2 reads when only Google Drive storage is used", async () => {
+    const seen: string[] = [];
+    const fetchImpl = fakeFetch((path) => {
+      seen.push(path);
+      if (path === "/client/v4/user/tokens/verify") {
+        return envelope({ id: "token-id", status: "active" });
+      }
+      if (path === "/client/v4/accounts") {
+        return envelope([{ id: "acc-1", name: "Family" }]);
+      }
+      if (path.endsWith("/workers/scripts")) return envelope([]);
+      if (path.endsWith("/d1/database")) return envelope([]);
+      if (path.endsWith("/r2/buckets")) {
+        return apiError(403, "Please enable R2 through the Cloudflare Dashboard.");
+      }
+      return apiError(404, `Unknown route ${path}`);
+    });
+    const provider = new CloudflareProvider(api(tokenCredentials, fetchImpl));
+
+    const report = await provider.diagnose(undefined, { checkR2: false });
+    expect(report.credentialsValid).toBe(true);
+    expect(report.accounts[0]!.permissions.map((permission) => permission.scope)).toEqual([
+      "Workers Scripts:Read",
+      "D1:Read",
+    ]);
+
+    await expect(provider.inventory("acc-1", { buckets: false })).resolves.toEqual({
+      databases: [],
+      buckets: [],
+      workers: [],
+    });
+    expect(seen.some((path) => path.endsWith("/r2/buckets"))).toBe(false);
+  });
+
+  it("keeps the R2 checks when buckets are enabled", async () => {
+    const fetchImpl = fakeFetch((path) => {
+      if (path === "/client/v4/user/tokens/verify") {
+        return envelope({ id: "token-id", status: "active" });
+      }
+      if (path === "/client/v4/accounts") {
+        return envelope([{ id: "acc-1", name: "Family" }]);
+      }
+      if (path.endsWith("/workers/scripts")) return envelope([]);
+      if (path.endsWith("/d1/database")) return envelope([]);
+      if (path.endsWith("/r2/buckets")) {
+        return apiError(403, "Please enable R2 through the Cloudflare Dashboard.");
+      }
+      return apiError(404, "unknown");
+    });
+    const provider = new CloudflareProvider(api(tokenCredentials, fetchImpl));
+
+    const report = await provider.diagnose();
+    const r2 = report.accounts[0]!.permissions.find(
+      (permission) => permission.scope === "Workers R2 Storage:Read",
+    );
+    expect(r2?.ok).toBe(false);
+    await expect(provider.inventory("acc-1", { buckets: true })).rejects.toThrow(/enable R2/);
+  });
+
   it("returns a clean report for invalid credentials", async () => {
     const provider = new CloudflareProvider(
       api(tokenCredentials, fakeFetch(() => apiError(400, "Invalid API Token"))),

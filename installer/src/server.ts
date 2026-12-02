@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { extname, resolve, sep } from "node:path";
 import { timingSafeEqual } from "node:crypto";
 import type { CloudflareCredentials, DiagnosticsReport } from "@kinova/cloudflare";
-import { StorageError, randomUrlSafeToken } from "@kinova/core-api/storage";
+import { StorageError, randomUrlSafeToken, type QuotaSummary } from "@kinova/core-api/storage";
 import type { UpdateCheckResult } from "@kinova/update";
 import {
   DEFAULT_MANIFEST_PATH,
@@ -60,6 +60,16 @@ export interface SetupServerOptions {
   uiDir?: string;
   backend?: SetupBackend;
   storageConnector?: SetupStorageConnector;
+}
+
+export interface StorageAudit {
+  provider: "googleDrive";
+  ok: boolean;
+  connected: boolean;
+  folderVerified: boolean;
+  account: { email?: string; displayName?: string };
+  quota: QuotaSummary | null;
+  error: string | null;
 }
 
 export interface RunningSetupServer {
@@ -345,6 +355,34 @@ export async function startSetupServer(options: SetupServerOptions): Promise<Run
   let boundPort = port;
   const host = options.host ?? "127.0.0.1";
 
+  // Audit the selected storage provider through real provider calls (token,
+  // account, dedicated folder, quota); it never substitutes a Cloudflare check.
+  const auditStorage = async (session: SetupSession | undefined): Promise<StorageAudit | null> => {
+    if (!session) return null;
+    try {
+      const status = await storageConnector.status(session);
+      return {
+        provider: "googleDrive",
+        ok: status.connected && status.folderId !== null,
+        connected: status.connected,
+        folderVerified: status.folderId !== null,
+        account: status.account,
+        quota: status.quota,
+        error: status.lastError?.message ?? null,
+      };
+    } catch (error) {
+      return {
+        provider: "googleDrive",
+        ok: false,
+        connected: false,
+        folderVerified: false,
+        account: {},
+        quota: null,
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  };
+
   const requestListener = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     securityHeaders(res);
     try {
@@ -467,7 +505,7 @@ export async function startSetupServer(options: SetupServerOptions): Promise<Run
             throw new HttpError(400, 'Environment must be "development", "staging", or "production".');
           }
           const result = await backend.plan(environment, sessionContext(session));
-          sendJson(res, 200, result);
+          sendJson(res, 200, { ...result, storage: await auditStorage(session) });
           return;
         }
         case "/api/deploy": {

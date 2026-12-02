@@ -4,8 +4,10 @@ import {
   credentialSecret,
   type ApplyResult,
   type CloudflareCredentials,
+  type DiagnoseOptions,
   type DiagnosticsReport,
   type Inventory,
+  type InventoryOptions,
   type PostDeployOptions,
   type Provisioner,
 } from "@kinova/cloudflare";
@@ -14,6 +16,7 @@ import {
   planDeployment,
   isEnvironmentName,
   type DeploymentPlan,
+  type Environment,
   type EnvironmentName,
   type Manifest,
   type ValidationIssue,
@@ -27,9 +30,9 @@ import { FileStateStore, type DeploymentRecord } from "./state.js";
 import { stateDir } from "./paths.js";
 
 export interface ProviderFacade {
-  diagnose(preferredAccountId?: string): Promise<DiagnosticsReport>;
+  diagnose(preferredAccountId?: string, options?: DiagnoseOptions): Promise<DiagnosticsReport>;
   discoverAccount(preferredAccountId?: string): Promise<{ id: string; name: string }>;
-  inventory(accountId: string): Promise<Inventory>;
+  inventory(accountId: string, options?: InventoryOptions): Promise<Inventory>;
 }
 
 export interface ProviderBundle {
@@ -54,6 +57,15 @@ export interface CloudflareContext {
   selectedAccountId?: string;
   storageSecrets?: StorageSecrets;
   adminToken?: string;
+}
+
+function environmentUsesR2(environment: Environment): boolean {
+  const disabled = new Set(environment.disabled);
+  return environment.buckets.some((bucket) => !disabled.has(bucket.id));
+}
+
+function manifestUsesR2(manifest: Manifest): boolean {
+  return Object.values(manifest.environments).some(environmentUsesR2);
 }
 
 export interface OrchestratorDeps {
@@ -179,7 +191,12 @@ export class SetupOrchestrator {
   }
 
   async validateCloudflare(credentials: CloudflareCredentials): Promise<DiagnosticsReport> {
-    return this.#deps.createDiagnostics(credentials).diagnose(this.#preferredAccountId);
+    const loaded = await this.#load();
+    return this.#deps
+      .createDiagnostics(credentials)
+      .diagnose(this.#preferredAccountId, {
+        checkR2: loaded.manifest ? manifestUsesR2(loaded.manifest) : true,
+      });
   }
 
   async plan(
@@ -198,7 +215,9 @@ export class SetupOrchestrator {
         const account = await bundle.provider.discoverAccount(
           context.selectedAccountId ?? this.#preferredAccountId,
         );
-        const inventory = await bundle.provider.inventory(account.id);
+        const inventory = await bundle.provider.inventory(account.id, {
+          buckets: environmentUsesR2(loaded.manifest.environments[environmentName]),
+        });
         observed = {
           databases: inventory.databases,
           buckets: inventory.buckets,
@@ -267,7 +286,9 @@ export class SetupOrchestrator {
       const account = await bundle.provider.discoverAccount(
         context.selectedAccountId ?? this.#preferredAccountId,
       );
-      const inventory = await bundle.provider.inventory(account.id);
+      const inventory = await bundle.provider.inventory(account.id, {
+        buckets: environmentUsesR2(manifest.environments[environmentName]),
+      });
       const plan = planDeployment(manifest, environmentName, {
         databases: inventory.databases,
         buckets: inventory.buckets,

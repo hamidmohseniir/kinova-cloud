@@ -3,7 +3,7 @@ import { mkdtemp, writeFile, mkdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CloudflareCredentials, DiagnosticsReport } from "@kinova/cloudflare";
-import { startSetupServer, type RunningSetupServer, type SetupBackend } from "./server.js";
+import { startSetupServer, type RunningSetupServer, type SetupBackend, type StorageAudit } from "./server.js";
 import type { CloudflareContext, DeployOutcome, PlanResult } from "./orchestrator.js";
 import type { SetupSession } from "./session.js";
 import type { SetupStorageConnector, StorageStatusResult } from "./storage.js";
@@ -515,5 +515,35 @@ describe("setup server storage endpoints", () => {
 
     const disconnected = await post("/api/storage/google/disconnect", session, {});
     expect(await disconnected.json()).toMatchObject({ connected: false, configured: true });
+  });
+
+  it("audits the connected Google Drive provider during review", async () => {
+    activeStorage = connectedStorage;
+    const session = await openSession();
+    const response = await post("/api/plan", session, { environment: "development" });
+    expect(response.status).toBe(200);
+    const payload = (await response.json()) as PlanResult & { storage?: StorageAudit };
+    expect(payload.storage).toMatchObject({
+      provider: "googleDrive",
+      ok: true,
+      connected: true,
+      folderVerified: true,
+      account: { email: "family@example.com", displayName: "Kinova Family" },
+      error: null,
+    });
+  });
+
+  it("reports a blocking storage audit when Google Drive is disconnected", async () => {
+    activeStorage = disconnectedStorage();
+    const session = await openSession();
+    const response = await post("/api/plan", session, { environment: "development" });
+    expect(response.status).toBe(200);
+    const payload = (await response.json()) as PlanResult & { storage?: StorageAudit };
+    expect(payload.storage).toMatchObject({
+      provider: "googleDrive",
+      ok: false,
+      connected: false,
+      folderVerified: false,
+    });
   });
 });

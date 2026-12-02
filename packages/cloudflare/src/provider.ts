@@ -6,6 +6,16 @@ export interface Inventory {
   workers: { name: string }[];
 }
 
+export interface InventoryOptions {
+  /** R2 is only required when the target environment enables a bucket. */
+  buckets?: boolean;
+}
+
+export interface DiagnoseOptions {
+  /** Probe R2 read access only when the product actually uses R2 buckets. */
+  checkR2?: boolean;
+}
+
 export interface PermissionCheck {
   scope: string;
   ok: boolean;
@@ -75,10 +85,11 @@ export class CloudflareProvider {
     return accounts[0]!;
   }
 
-  async inventory(accountId: string): Promise<Inventory> {
+  async inventory(accountId: string, options: InventoryOptions = {}): Promise<Inventory> {
+    const includeBuckets = options.buckets !== false;
     const [databases, buckets, workers] = await Promise.all([
       this.#api.listD1Databases(accountId),
-      this.#api.listR2Buckets(accountId),
+      includeBuckets ? this.#api.listR2Buckets(accountId) : Promise.resolve([]),
       this.#api.listWorkers(accountId),
     ]);
     return {
@@ -92,7 +103,10 @@ export class CloudflareProvider {
     return this.#api.redact(error instanceof Error ? error.message : String(error));
   }
 
-  async diagnose(preferredAccountId?: string): Promise<DiagnosticsReport> {
+  async diagnose(
+    preferredAccountId?: string,
+    options: DiagnoseOptions = {},
+  ): Promise<DiagnosticsReport> {
     const authMode = this.#api.authMode;
     const problems: string[] = [];
     let credentialStatus = "invalid";
@@ -137,7 +151,9 @@ export class CloudflareProvider {
 
       await check("Workers Scripts:Read", () => this.#api.listWorkers(account.id));
       await check("D1:Read", () => this.#api.listD1Databases(account.id));
-      await check("Workers R2 Storage:Read", () => this.#api.listR2Buckets(account.id));
+      if (options.checkR2 !== false) {
+        await check("Workers R2 Storage:Read", () => this.#api.listR2Buckets(account.id));
+      }
 
       diagnostics.push({ account, permissions });
     }
