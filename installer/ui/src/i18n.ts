@@ -1,4 +1,8 @@
 import type { StepId } from "./lib/flow";
+import type {
+  GoogleClientJsonErrorCode,
+  GoogleClientType,
+} from "./lib/google-client-json";
 import type { EnvironmentCheck, QuotaWarningLevel } from "./types";
 
 export type Language = "en" | "fa";
@@ -248,6 +252,28 @@ const en = {
     clientIdPlaceholder: "…apps.googleusercontent.com",
     clientSecret: "OAuth client secret",
     clientSecretPlaceholder: "Paste the client secret",
+    clientJson: "Load values from a client_secret JSON file",
+    clientJsonHelp:
+      "Choose the client_secret_*.json file downloaded from the Google Cloud console. It is parsed in this browser only; the rest of the file is not kept or sent anywhere.",
+    clientJsonSuccess: (type: GoogleClientType): string =>
+      type === "web"
+        ? "Values loaded from the web client file. Its redirect URI matches this installer."
+        : "Values loaded from the installed client file. Google redirects to this installer over the loopback address.",
+    clientJsonFix:
+      "Open Google Cloud console, then APIs & Services, then Credentials, edit this OAuth client, and add the authorized redirect URI shown above exactly as written.",
+    clientJsonError: {
+      "invalid-json": "The selected file is not valid JSON.",
+      "unknown-structure":
+        'This file is not a Google OAuth client file. It must contain a "web" or "installed" section.',
+      "missing-client-id": "The file does not contain a client_id value.",
+      "missing-client-secret": "The file does not contain a client_secret value.",
+      "invalid-auth-uri": "The auth_uri value in the file is not a valid string.",
+      "invalid-token-uri": "The token_uri value in the file is not a valid string.",
+      "invalid-redirect-uris":
+        "The redirect_uris value in the file is not a list of addresses.",
+      "redirect-mismatch":
+        "The file does not allow the redirect URI this installer needs.",
+    } as Record<GoogleClientJsonErrorCode, string>,
     connect: "Connect Google Drive",
     connecting: "Redirecting to Google…",
     reconnect: "Reconnect Google Drive",
@@ -742,6 +768,26 @@ const fa: Copy = {
     clientIdPlaceholder: "…apps.googleusercontent.com",
     clientSecret: "OAuth Client Secret",
     clientSecretPlaceholder: "مقدار Client Secret را وارد کنید",
+    clientJson: "بارگذاری مقادیر از فایل JSON کلاینت",
+    clientJsonHelp:
+      "فایل client_secret_*.json را که از کنسول Google Cloud دانلود کرده‌اید انتخاب کنید. این فایل فقط در همین مرورگر پردازش می‌شود؛ بقیه محتوای آن نگه داشته یا ارسال نمی‌شود.",
+    clientJsonSuccess: (type: GoogleClientType): string =>
+      type === "web"
+        ? "مقادیر از فایل کلاینت Web خوانده شد. Redirect URI آن با این نصب‌کننده مطابقت دارد."
+        : "مقادیر از فایل کلاینت Installed خوانده شد. گوگل از طریق نشانی Loopback به این نصب‌کننده هدایت می‌کند.",
+    clientJsonFix:
+      "کنسول Google Cloud را باز کنید، به APIs & Services و سپس Credentials بروید، همین کلاینت OAuth را ویرایش کنید و نشانی Redirect URI نمایش‌داده‌شده در بالا را دقیقاً همان‌طور که نوشته شده اضافه کنید.",
+    clientJsonError: {
+      "invalid-json": "فایل انتخاب‌شده JSON معتبری نیست.",
+      "unknown-structure":
+        "این فایل، فایل کلاینت OAuth گوگل نیست. باید بخشی با نام web یا installed داشته باشد.",
+      "missing-client-id": "فایل مقدار client_id ندارد.",
+      "missing-client-secret": "فایل مقدار client_secret ندارد.",
+      "invalid-auth-uri": "مقدار auth_uri در فایل، رشته معتبری نیست.",
+      "invalid-token-uri": "مقدار token_uri در فایل، رشته معتبری نیست.",
+      "invalid-redirect-uris": "مقدار redirect_uris در فایل، فهرستی از نشانی‌ها نیست.",
+      "redirect-mismatch": "این فایل اجازه Redirect URI موردنیاز این نصب‌کننده را نمی‌دهد.",
+    } as Record<GoogleClientJsonErrorCode, string>,
     connect: "اتصال Google Drive",
     connecting: "در حال انتقال به گوگل…",
     reconnect: "اتصال دوباره Google Drive",

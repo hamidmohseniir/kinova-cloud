@@ -1,4 +1,3 @@
-import { randomBytes } from "node:crypto";
 import { z } from "zod";
 import { redactSecret } from "./redact.js";
 
@@ -355,18 +354,16 @@ export class CloudflareApi {
     name: string,
     text: string,
   ): Promise<void> {
-    const boundary = `----kinovaFormBoundary${randomBytes(12).toString("hex")}`;
-    const field = (key: string, value: string) =>
-      `--${boundary}\r\nContent-Disposition: form-data; name="${key}"\r\n\r\n${value}\r\n`;
-    const body =
-      field("name", name) +
-      field("text", text) +
-      field("type", "secret_text") +
-      `--${boundary}--\r\n`;
+    // Matches `wrangler secret put`: the secrets endpoint parses a JSON body
+    // ({ name, text, type }); a hand-built multipart body is rejected with
+    // "Could not parse request body".
     await this.#execute<unknown>(
       "PUT",
       `/accounts/${encodeURIComponent(accountId)}/workers/scripts/${encodeURIComponent(scriptName)}/secrets`,
-      { contentType: `multipart/form-data; boundary=${boundary}`, body },
+      {
+        contentType: "application/json",
+        body: JSON.stringify({ name, text, type: "secret_text" }),
+      },
     );
   }
 }

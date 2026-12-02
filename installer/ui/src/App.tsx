@@ -19,6 +19,10 @@ import {
   type StepId,
 } from "./lib/flow";
 import {
+  parseGoogleClientJson,
+  type GoogleClientJsonErrorCode,
+} from "./lib/google-client-json";
+import {
   validateAdministrator,
   validateCredentials,
   validateStorageClient,
@@ -453,6 +457,11 @@ export function App() {
   const [storageFormErrors, setStorageFormErrors] = useState<
     ReturnType<typeof validateStorageClient>["errors"]
   >({});
+  const [clientJsonStatus, setClientJsonStatus] = useState<
+    | { kind: "ok"; type: "web" | "installed" }
+    | { kind: "error"; code: GoogleClientJsonErrorCode }
+    | null
+  >(null);
   const [storageBusy, setStorageBusy] = useState<"connect" | "disconnect" | "test" | null>(null);
   const [storageTest, setStorageTest] = useState<StorageVerification | null>(null);
   const [storageTestError, setStorageTestError] = useState<RequestFailure | null>(null);
@@ -565,8 +574,30 @@ export function App() {
     }
   };
 
-  const handleStorageConnect = async (useStoredClient: boolean): Promise<void> => {
-    setStorageError(null);
+  const handleClientJsonUpload = async (file: File | undefined): Promise<void> => {
+    if (!file) return;
+    setClientJsonStatus(null);
+    setStorageFormErrors({});
+    let raw: string;
+    try {
+      raw = await file.text();
+    } catch {
+      setClientJsonStatus({ kind: "error", code: "invalid-json" });
+      return;
+    }
+    const requiredRedirect =
+      storage?.redirectUri ?? `${window.location.origin}/api/storage/google/callback`;
+    const result = parseGoogleClientJson(raw, requiredRedirect);
+    if (!result.ok) {
+      setClientJsonStatus({ kind: "error", code: result.code });
+      return;
+    }
+    setStorageClientId(result.client.clientId);
+    setStorageClientSecret(result.client.clientSecret);
+    setClientJsonStatus({ kind: "ok", type: result.client.type });
+  };
+
+  const handleStorageConnect = async (useStoredClient: boolean): Promise<void> => {    setStorageError(null);
     setStorageTest(null);
     setStorageTestError(null);
     if (!useStoredClient) {
@@ -1242,6 +1273,31 @@ export function App() {
 
                   <details className="technical-details" open={!storage?.configured}>
                     <summary>{t.storage.clientId}</summary>
+                    <label className="field">
+                      <span>{t.storage.clientJson}</span>
+                      <input
+                        type="file"
+                        accept="application/json,.json"
+                        onChange={(event) => {
+                          void handleClientJsonUpload(event.target.files?.[0]);
+                          event.target.value = "";
+                        }}
+                      />
+                      <span className="muted small">{t.storage.clientJsonHelp}</span>
+                    </label>
+                    {clientJsonStatus?.kind === "ok" ? (
+                      <p className="callout callout-ok">
+                        {t.storage.clientJsonSuccess(clientJsonStatus.type)}
+                      </p>
+                    ) : null}
+                    {clientJsonStatus?.kind === "error" ? (
+                      <p className="callout callout-warning">
+                        {t.storage.clientJsonError[clientJsonStatus.code]}
+                        {clientJsonStatus.code === "redirect-mismatch"
+                          ? ` ${t.storage.clientJsonFix}`
+                          : ""}
+                      </p>
+                    ) : null}
                     <div className="field-grid">
                       <label className="field">
                         <span>{t.storage.clientId}</span>

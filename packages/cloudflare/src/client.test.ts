@@ -11,7 +11,7 @@ function envelope(result: unknown): Response {
 }
 
 describe("CloudflareApi worker secrets and D1", () => {
-  it("uploads a worker secret as multipart form data", async () => {
+  it("uploads a worker secret as a JSON body like wrangler", async () => {
     const captured: { url: string; init: RequestInit | undefined }[] = [];
     const fetchImpl: FetchLike = async (url, init) => {
       captured.push({ url, init });
@@ -31,11 +31,12 @@ describe("CloudflareApi worker secrets and D1", () => {
     expect(request.init?.method).toBe("PUT");
     const headers = request.init?.headers as Record<string, string>;
     expect(headers.authorization).toBe(`Bearer ${TOKEN}`);
-    expect(headers["content-type"]).toMatch(/^multipart\/form-data; boundary=----kinova/);
-    const body = String(request.init?.body);
-    expect(body).toContain('name="name"\r\n\r\nGOOGLE_REFRESH_TOKEN');
-    expect(body).toContain('name="text"\r\n\r\nrefresh-1');
-    expect(body).toContain('name="type"\r\n\r\nsecret_text');
+    expect(headers["content-type"]).toBe("application/json");
+    expect(JSON.parse(String(request.init?.body))).toEqual({
+      name: "GOOGLE_REFRESH_TOKEN",
+      text: "refresh-1",
+      type: "secret_text",
+    });
   });
 
   it("queries D1 with SQL and bound parameters", async () => {
