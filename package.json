@@ -1,6 +1,6 @@
 {
   "name": "kinova-cloud",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Kinova — private family platform: local graphical installer, Cloudflare deployment engine, and CLI.",
   "type": "module",
   "license": "MIT",
