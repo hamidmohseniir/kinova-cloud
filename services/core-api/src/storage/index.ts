@@ -37,3 +37,4 @@ export {
   createGoogleDriveStorage,
   type GoogleDriveStorageOptions,
 } from "./google-drive.js";
+export { R2Storage, type R2StorageOptions } from "./r2.js";

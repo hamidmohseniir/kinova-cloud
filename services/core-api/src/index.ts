@@ -1,4 +1,5 @@
 import { handleFilesRequest, type FilesDeps } from "./files.js";
+import { handleApiRequest } from "./api/index.js";
 import { log, logRequest } from "./logging.js";
 import {
   API_VERSION,
@@ -79,6 +80,9 @@ export function createWorker(options: WorkerOptions = {}) {
         logRequest(request.method, url.pathname, response?.status ?? 404);
         return response ?? json(404, { error: "not_found" });
       }
+
+      const apiResponse = await handleApiRequest(request, env, now);
+      if (apiResponse) return apiResponse;
 
       if (request.method !== "GET") {
         logRequest(request.method, url.pathname, 405);

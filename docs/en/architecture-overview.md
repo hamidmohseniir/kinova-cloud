@@ -1,6 +1,6 @@
 # Architecture Overview
 
-> Status: this is the architecture of the **planned** Kinova platform. Phase 1 implements the deployment engine foundation and a health-only `core-api` Worker; the rest of the design remains planned. See [deployment-engine.md](deployment-engine.md) for exactly what exists.
+> Status: the deployment engine and installer UI (Phase 1) and the real backend/API (Phase 2) are implemented. What exists is documented in [backend architecture](architecture/backend.md), [security architecture](security/architecture.md), and the [API reference](api/README.md); this page is the planned platform overview. See [deployment-engine.md](deployment-engine.md) for exactly how deployment works.
 
 - [فارسی](../fa/architecture-overview.md)
 

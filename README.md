@@ -45,11 +45,11 @@ The long-term goal is a platform that a non-expert administrator can install wit
 
 ## Project status
 
-> **Status: Phase 1 — deployment engine foundation.**
+> **Status: Phase 2 — backend and API.**
 >
-> Phase 0 (repository, bilingual documentation, validation, CI) is complete. Phase 1 adds a real npm-workspaces toolchain, a typed deployment manifest with a deterministic planner, a Cloudflare provider foundation, a loopback graphical setup installer, a minimal `core-api` Worker with health endpoints, a read-only update checker, and a publishable `kinova-cloud` CLI package with an `npx kinova-cloud install` launcher.
+> Phase 0 (repository, bilingual documentation, validation, CI) and Phase 1 (workspaces, typed manifest and planner, Cloudflare provider foundation, loopback graphical installer, `core-api` health Worker, update checker, publishable CLI) are complete. Phase 2 adds the real backend in `services/core-api`: D1 schema and versioned migrations, administrator bootstrap, sessions and re-auth, family members and invitations, device registration and revocation, conversations and encrypted messaging with per-device and administrator key envelopes, Managed vs. E2EE separation, audited administrator access, attachments and storage providers, settings, backups, monitoring, audit hash chain, integration/security tests, a typed admin API client, an OpenAPI 3.1 document, and bilingual backend documentation. See [backend architecture](docs/en/architecture/backend.md) and the [API reference](docs/en/api/README.md).
 >
-> The `kinova-cloud` npm package is **publication-ready but not published**. `npx kinova-cloud` will not resolve from the public registry until an authorized maintainer publishes it. The real Cloudflare path has **not** been executed against a live account from this development environment; creating administrator accounts, authentication, family membership, messaging, media APIs, E2E encryption, the React administration dashboard, the update executor, and the Android client are planned. See [Current vs. planned capabilities](#current-vs-planned-capabilities) for the exact breakdown.
+> The `kinova-cloud` npm package is **publication-ready but not published**, and no real Cloudflare deployment or resource creation has been performed from this development environment. The React admin pages still run on mock data (the typed API client with mock/real separation exists but is not yet wired into pages), the Android client is a separate repository, and the update executor, backup scheduler, and client-side crypto modules remain out of scope. See [Current vs. planned capabilities](#current-vs-planned-capabilities) for the exact breakdown.
 
 Nothing in this repository should be treated as production-ready.
 
@@ -291,21 +291,21 @@ To report a vulnerability, follow [SECURITY.md](SECURITY.md). Please **do not** 
 | `core-api` Worker (`/health`, `/ready`, `/version`) and file API | **Implemented** |
 | Google Drive storage provider, OAuth installer step, quota display | **Implemented and unit-tested; live OAuth pending** |
 | Read-only GitHub Releases update checker     | **Implemented**       |
-| Core API (Workers)                           | Health-only Worker implemented; business API planned |
-| Authentication and family membership         | Planned               |
-| Invitation / link / QR onboarding            | Planned               |
-| Messaging API                                | Planned               |
-| Media API and storage policies               | Google Drive file API and quota implemented; member auth planned |
-| Administrative API                           | Planned               |
-| React administration dashboard               | Planned               |
-| Quota monitoring and scheduled jobs          | Planned               |
-| Database migration management                | Planned               |
+| Core API (Workers)                           | **Implemented** (Phase 2): `/api/v1` groups for setup, auth, members, invitations, devices, conversations, messages, attachments, storage, settings, backups, monitoring, audit |
+| Authentication and family membership         | **Implemented**: bootstrap, sessions with rotation, re-auth, rate limiting, roles, suspension |
+| Invitation / link / QR onboarding            | **Implemented**: expiring, limited-use, revocable invitations with validate/redeem |
+| Messaging API                                | **Implemented**: encrypted content, exact device coverage, per-message mode and key version, receipts, idempotency, server search intentionally unsupported |
+| Media API and storage policies               | **Implemented**: Google Drive and R2 providers, honest unsupported SFTP/S3, checksums, migration (20 MiB Worker cap), archive/restore |
+| Administrative API                           | **Implemented**: members, devices, storage providers, settings, backups, monitoring, audit |
+| React administration dashboard               | Mock UI implemented; typed API client added; page integration pending |
+| Quota monitoring and scheduled jobs          | Monitoring implemented from measured data; automatic backup scheduler **not** implemented |
+| Database migration management                | **Implemented**: additive versioned migrations applied via Wrangler |
 | Health checks, diagnostics, deployment history| Health checks and last-deployment state implemented; broader operations planned |
-| End-to-end encrypted private messaging       | Planned (design first)|
+| End-to-end encrypted private messaging       | Server envelope model and Managed/E2EE separation implemented; client crypto modules live in the client repos |
 | Update executor / one-click deployment       | Planned (contracts only) |
 | Native Android client (separate repository)  | Planned, separate repo|
 
-**Not implemented yet:** npm publication, administrator accounts, authentication, invitations, messaging, member-facing media APIs, E2E encryption, the React administration dashboard, the update executor, cleanup, and the Android client. Database migrations are applied by the installer, and Google Drive storage is implemented but its live OAuth flow still needs verification with your own Google account. Real Cloudflare provisioning has not been exercised against a live account in this development environment.
+**Not implemented yet:** npm publication, a real Cloudflare deployment against a live account, admin panel page integration with real data, automatic backup scheduling, restore of non-settings scopes, streaming uploads above the Worker buffering limits, SFTP/S3 storage, email transport, realtime/push delivery, the update executor, and the Android client. Google Drive storage is implemented but its live OAuth flow still needs verification with your own Google account.
 
 ## Roadmap
 
@@ -314,10 +314,10 @@ Kinova is built in phases. See the full, maintained plan in [docs/en/development
 High-level phases:
 
 1. **Phase 0 — Foundation (done):** repository, documentation, structure, CI.
-2. **Phase 1 — Deployment engine (in progress):** workspaces, manifest and planner, Cloudflare provider, loopback graphical installer, `core-api` health Worker, read-only update checker, and `kinova-cloud` npm packaging. npm publication, live-account verification, administrator provisioning, and cleanup remain.
-3. **Phase 2 — Core API and auth:** business endpoints, D1 schema and migrations, membership, invitations.
-4. **Phase 3 — Dashboard:** React admin UI for setup and management.
-5. **Phase 4 — Messaging and media:** private messaging design, private Google Drive media through the Worker.
+2. **Phase 1 — Deployment engine (done):** workspaces, manifest and planner, Cloudflare provider, loopback graphical installer, `core-api` health Worker, read-only update checker, and `kinova-cloud` npm packaging. npm publication and live-account verification remain.
+3. **Phase 2 — Backend and API (done):** D1 schema and migrations, bootstrap, sessions, members, invitations, devices, messaging with key envelopes, Managed/E2EE separation, attachments and storage providers, settings, backups, monitoring, audit, tests, OpenAPI, bilingual docs. Admin page integration remains.
+4. **Phase 3 — Dashboard:** wire the React admin UI to the real API (client library exists).
+5. **Phase 4 — Clients and media streaming:** client-side crypto modules, large-file streaming, realtime/push delivery, and the separate Android repository.
 6. **Phase 5 — Operations:** quotas, scheduled jobs, diagnostics, recovery.
 7. **Phase 6 — Native Android client:** in its own repository.
 

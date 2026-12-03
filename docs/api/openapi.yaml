@@ -1,0 +1,1639 @@
+openapi: 3.1.0
+info:
+  title: Kinova Core API
+  version: 0.1.1
+  description: |
+    REST API for the Kinova private family messenger. All endpoints live under
+    `/api/v1` and return the envelope `{ "success": true|false, "data"|"error", "meta"? }`.
+
+    Authentication uses short-lived bearer access tokens plus rotating refresh
+    tokens. Sensitive endpoints additionally require an `x-kinova-reauth` token
+    obtained from `POST /api/v1/auth/reauth`. Device-bound operations require the
+    `x-kinova-device` header with an active device id.
+
+    Message and file content is always ciphertext produced on the client. The
+    server stores per-recipient key envelopes; it never stores the administrator
+    private key. Managed mode adds an envelope for every active administrator
+    key version. E2EE mode forbids administrator envelopes.
+  license:
+    name: MIT
+servers:
+  - url: /
+    description: Same origin as the deployed Worker
+  - url: https://core-api.example.test
+    description: Placeholder for a deployed Worker origin
+tags:
+  - name: setup
+  - name: auth
+  - name: members
+  - name: invitations
+  - name: devices
+  - name: admin-keys
+  - name: conversations
+  - name: messages
+  - name: storage
+  - name: attachments
+  - name: settings
+  - name: backups
+  - name: monitoring
+  - name: audit
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/setup/status:
+    get:
+      tags: [setup]
+      summary: Read first-run setup state
+      security: []
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/setup/bootstrap:
+    post:
+      tags: [setup]
+      summary: Create the first administrator with a one-time bootstrap token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, name, email, password, deviceLabel]
+              properties:
+                token:
+                  type: string
+                name:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  minLength: 12
+                deviceLabel:
+                  type: string
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/auth/login:
+    post:
+      tags: [auth]
+      summary: Sign in with email and password
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+  /api/v1/auth/refresh:
+    post:
+      tags: [auth]
+      summary: Rotate a refresh token and issue a new access token
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken:
+                  type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/auth/logout:
+    post:
+      tags: [auth]
+      summary: Revoke the current session
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/auth/logout-all:
+    post:
+      tags: [auth]
+      summary: Revoke every session of the signed-in user
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/auth/me:
+    get:
+      tags: [auth]
+      summary: Current user, member, and administrator identity
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/auth/sessions:
+    get:
+      tags: [auth]
+      summary: List active sessions of the current user
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/auth/sessions/{id}:
+    delete:
+      tags: [auth]
+      summary: Revoke one session by id
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/auth/login-history:
+    get:
+      tags: [auth]
+      summary: Paginated sign-in history for the current user
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/auth/reauth:
+    post:
+      tags: [auth]
+      summary: Issue a single-use re-authentication token
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password:
+                  type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+  /api/v1/members:
+    get:
+      tags: [members]
+      summary: List family members (administrators only)
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    post:
+      tags: [members]
+      summary: Create a member and its invitation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, role]
+              properties:
+                name:
+                  type: string
+                email:
+                  type: string
+                  format: email
+                role:
+                  type: string
+                  enum: [admin, member, restricted]
+                note:
+                  type: string
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/members/{id}:
+    get:
+      tags: [members]
+      summary: Member detail
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [members]
+      summary: Update member role, status, name, or note
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name:
+                  type: string
+                role:
+                  type: string
+                  enum: [admin, member, restricted]
+                status:
+                  type: string
+                  enum: [active, suspended]
+                note:
+                  type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/members/{id}/devices:
+    get:
+      tags: [members]
+      summary: Devices belonging to a member
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/invitations:
+    get:
+      tags: [invitations]
+      summary: List invitations
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    post:
+      tags: [invitations]
+      summary: Create an invitation without a pre-created member
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvitationCreate"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+  /api/v1/invitations/validate/{token}:
+    get:
+      tags: [invitations]
+      summary: Validate an invitation code before redemption
+      parameters:
+        - $ref: "#/components/parameters/Token"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "410":
+          $ref: "#/components/responses/Gone"
+  /api/v1/invitations/redeem/{token}:
+    post:
+      tags: [invitations]
+      summary: Redeem an invitation, creating the user, member, device, and session
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/Token"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password:
+                  type: string
+                name:
+                  type: string
+                  description: Required when the invitation is not linked to an existing user
+                email:
+                  type: string
+                  format: email
+                  description: Required when the invitation is not linked to an existing user
+                device:
+                  $ref: "#/components/schemas/DeviceInput"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+        "410":
+          $ref: "#/components/responses/Gone"
+  /api/v1/invitations/{id}/revoke:
+    post:
+      tags: [invitations]
+      summary: Revoke an invitation
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/devices:
+    get:
+      tags: [devices]
+      summary: List devices (administrators see every device)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/devices/register:
+    post:
+      tags: [devices]
+      summary: Register a device with a client-generated public key
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device]
+              properties:
+                device:
+                  $ref: "#/components/schemas/DeviceInput"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/devices/{id}:
+    get:
+      tags: [devices]
+      summary: Device detail
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/devices/{id}/revoke:
+    post:
+      tags: [devices]
+      summary: Immediately revoke a device (requires re-authentication)
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/ReauthHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  minLength: 3
+                  maxLength: 300
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/admin/me:
+    get:
+      tags: [admin-keys]
+      summary: Administrator profile and active key count
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/admin/keys:
+    get:
+      tags: [admin-keys]
+      summary: List administrator key versions
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    post:
+      tags: [admin-keys]
+      summary: Register a new administrator public key version
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [publicKey, alg]
+              properties:
+                publicKey:
+                  type: string
+                alg:
+                  type: string
+                  enum: [x25519, p256]
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+  /api/v1/admin/keys/public:
+    get:
+      tags: [admin-keys]
+      summary: Active administrator public keys for every active member
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/admin/keys/{id}/retire:
+    post:
+      tags: [admin-keys]
+      summary: Retire an administrator key (requires re-authentication; last key is protected)
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/ReauthHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason:
+                  type: string
+                  minLength: 10
+                  maxLength: 500
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/admin/keys/{id}/recovery:
+    get:
+      tags: [admin-keys]
+      summary: List recovery records for a key version
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    post:
+      tags: [admin-keys]
+      summary: Record a recovery location for a key version
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [location]
+              properties:
+                location:
+                  type: string
+                note:
+                  type: string
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+  /api/v1/conversations:
+    get:
+      tags: [conversations]
+      summary: List conversations for the active member
+      parameters:
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    post:
+      tags: [conversations]
+      summary: Create a direct or group conversation
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, memberIds]
+              properties:
+                kind:
+                  type: string
+                  enum: [direct, group]
+                memberIds:
+                  type: array
+                  minItems: 1
+                  items:
+                    type: string
+                title:
+                  type: string
+                  description: Optional display title; defaults are derived from members
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/conversations/{id}:
+    get:
+      tags: [conversations]
+      summary: Conversation detail (members only)
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    patch:
+      tags: [conversations]
+      summary: Update title or archive status (conversation administrators)
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                title:
+                  type: string
+                status:
+                  type: string
+                  enum: [active, archived]
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/conversations/{id}/members:
+    post:
+      tags: [conversations]
+      summary: Add members (family administrators who belong to the conversation)
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [memberIds]
+              properties:
+                memberIds:
+                  type: array
+                  items:
+                    type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/conversations/{id}/members/{memberId}:
+    delete:
+      tags: [conversations]
+      summary: Remove a member (family administrators only; membership checked first)
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: memberId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/conversations/{id}/messages:
+    get:
+      tags: [messages]
+      summary: Paginated messages; ciphertext is only returned to a registered device
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: before
+          in: query
+          schema:
+            type: string
+          description: Return messages created before this ISO timestamp
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            maximum: 100
+        - $ref: "#/components/parameters/DeviceHeader"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    post:
+      tags: [messages]
+      summary: Send an encrypted message with per-recipient envelopes
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/DeviceHeader"
+        - $ref: "#/components/parameters/IdempotencyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessageRequest"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/conversations/{id}/keys:
+    get:
+      tags: [messages]
+      summary: Active device public keys of every conversation member
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/conversations/{id}/search:
+    get:
+      tags: [messages]
+      summary: Message search is not supported server-side in this version
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - name: q
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        "422":
+          description: Server-side search is unsupported because content is encrypted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v1/conversations/{id}/admin-access:
+    post:
+      tags: [messages]
+      summary: Managed-mode administrator access to messages (requires re-authentication, reason, and membership)
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/ReauthHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, deviceId]
+              properties:
+                reason:
+                  type: string
+                  minLength: 10
+                  maxLength: 500
+                deviceId:
+                  type: string
+                messageId:
+                  type: string
+                  description: Omit to fetch the latest managed messages (max 50)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/messages/{id}/receipts:
+    post:
+      tags: [messages]
+      summary: Record a delivered or read receipt for a message
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/DeviceHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [delivered, read]
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/storage/overview:
+    get:
+      tags: [storage]
+      summary: Default provider and honest capability/status for every provider
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/storage/providers:
+    get:
+      tags: [storage]
+      summary: List storage providers
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/storage/providers/{id}/test:
+    post:
+      tags: [storage]
+      summary: Test provider connectivity; unsupported providers return 409 unsupported
+      parameters:
+        - $ref: "#/components/parameters/ProviderId"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "503":
+          description: Provider credentials are not configured
+  /api/v1/storage/providers/{id}/connect:
+    post:
+      tags: [storage]
+      summary: Connect a provider (same behavior as test)
+      parameters:
+        - $ref: "#/components/parameters/ProviderId"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/storage/providers/{id}/disconnect:
+    post:
+      tags: [storage]
+      summary: Disconnect a provider and fall back to another connected provider when it was the default
+      parameters:
+        - $ref: "#/components/parameters/ProviderId"
+        - $ref: "#/components/parameters/ReauthHeader"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/storage/providers/{id}/default:
+    post:
+      tags: [storage]
+      summary: Set a connected provider as the default
+      parameters:
+        - $ref: "#/components/parameters/ProviderId"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/attachments/upload-authorize:
+    post:
+      tags: [attachments]
+      summary: Authorize an upload and reserve attachment metadata
+      parameters:
+        - $ref: "#/components/parameters/DeviceHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UploadAuthorizeRequest"
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+        "413":
+          description: Declared size exceeds the configured limit
+  /api/v1/attachments:
+    get:
+      tags: [attachments]
+      summary: List attachment metadata
+      parameters:
+        - name: conversationId
+          in: query
+          schema:
+            type: string
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [pending, stored, archived, orphan, deleted]
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/attachments/orphans:
+    get:
+      tags: [attachments]
+      summary: List stale pending/orphan attachments (administrators only)
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/attachments/cleanup:
+    post:
+      tags: [attachments]
+      summary: Mark stale attachments as orphan and optionally delete their bytes
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                delete:
+                  type: boolean
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/attachments/{id}:
+    get:
+      tags: [attachments]
+      summary: Attachment metadata with a device envelope when requested via x-kinova-device
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/DeviceHeader"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+    delete:
+      tags: [attachments]
+      summary: Soft-delete an attachment and remove stored bytes
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/attachments/{id}/content:
+    get:
+      tags: [attachments]
+      summary: Download stored ciphertext bytes
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          description: Binary content stream
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+    post:
+      tags: [attachments]
+      summary: Upload authorized bytes (Content-Length is mandatory and must equal the authorized size)
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/DeviceHeader"
+        - name: Content-Length
+          in: header
+          required: true
+          schema:
+            type: integer
+        - name: x-kinova-checksum
+          in: header
+          schema:
+            type: string
+          description: Optional client SHA-256; required above 8 MiB for checksum recording
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema:
+              type: string
+              format: binary
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "411":
+          description: Content-Length header is required
+  /api/v1/attachments/{id}/keys:
+    post:
+      tags: [attachments]
+      summary: Register attachment key envelopes
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/DeviceHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EnvelopeList"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /api/v1/attachments/{id}/attach:
+    post:
+      tags: [attachments]
+      summary: Attach a stored file to the uploader's message in the same conversation and mode
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [messageId]
+              properties:
+                messageId:
+                  type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "409":
+          $ref: "#/components/responses/Conflict"
+  /api/v1/attachments/{id}/archive:
+    post:
+      tags: [attachments]
+      summary: Archive a stored attachment
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/attachments/{id}/restore:
+    post:
+      tags: [attachments]
+      summary: Restore an archived attachment
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/attachments/{id}/migrate:
+    post:
+      tags: [attachments]
+      summary: Migrate stored bytes to another connected provider (Worker-buffered, 20 MiB cap)
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/ReauthHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [targetProviderId]
+              properties:
+                targetProviderId:
+                  type: string
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          description: File exceeds the 20 MiB in-Worker migration limit
+  /api/v1/attachments/{id}/admin-access:
+    post:
+      tags: [attachments]
+      summary: Managed-mode administrator file access (requires re-authentication, membership, reason, and device)
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/ReauthHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, deviceId]
+              properties:
+                reason:
+                  type: string
+                  minLength: 10
+                  maxLength: 500
+                deviceId:
+                  type: string
+      responses:
+        "200":
+          description: Binary content stream plus `x-kinova-admin-envelopes`
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/settings:
+    get:
+      tags: [settings]
+      summary: List every setting with catalog metadata
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    patch:
+      tags: [settings]
+      summary: Bulk-update settings (encryption.mode is rejected here)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [settings]
+              properties:
+                settings:
+                  type: object
+                  additionalProperties:
+                    type: [string, number, boolean]
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+  /api/v1/settings/encryption-mode:
+    post:
+      tags: [settings]
+      summary: Change the encryption mode for new content (requires re-authentication and a reason)
+      parameters:
+        - $ref: "#/components/parameters/ReauthHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [mode, reason]
+              properties:
+                mode:
+                  type: string
+                  enum: [managed, e2ee]
+                reason:
+                  type: string
+                  minLength: 10
+                  maxLength: 500
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/settings/{key}:
+    patch:
+      tags: [settings]
+      summary: Update one setting by key
+      parameters:
+        - $ref: "#/components/parameters/SettingKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value:
+                  type: [string, number, boolean]
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v1/settings/{key}/history:
+    get:
+      tags: [settings]
+      summary: Change history for a setting
+      parameters:
+        - $ref: "#/components/parameters/SettingKey"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/backups:
+    get:
+      tags: [backups]
+      summary: List backup jobs, versions, and policy
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/backups/run:
+    post:
+      tags: [backups]
+      summary: Run an encrypted backup to the destination provider
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scope:
+                  type: array
+                  items:
+                    type: string
+                    enum: [settings, members, devices]
+                destinationProviderId:
+                  type: string
+      responses:
+        "201":
+          $ref: "#/components/responses/Success"
+        "503":
+          description: KINOVA_BACKUP_KEY is not configured or the destination credentials are missing
+  /api/v1/backups/policy:
+    get:
+      tags: [backups]
+      summary: Read the backup policy
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+    put:
+      tags: [backups]
+      summary: Update the backup policy (stored only; no scheduler runner exists)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                scheduleCron:
+                  type: string
+                  nullable: true
+                  description: Five-field cron expression
+                scope:
+                  type: array
+                  items:
+                    type: string
+                destinationProviderId:
+                  type: string
+                  nullable: true
+                keepCopies:
+                  type: integer
+                  minimum: 1
+                  maximum: 90
+                includeSettings:
+                  type: boolean
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/backups/{id}:
+    get:
+      tags: [backups]
+      summary: Backup job detail with versions
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "404":
+          $ref: "#/components/responses/NotFound"
+    delete:
+      tags: [backups]
+      summary: Delete a backup job, its versions, and stored objects
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/backups/{id}/verify:
+    post:
+      tags: [backups]
+      summary: Verify the stored checksum of the latest version
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/backups/{id}/restore/preview:
+    post:
+      tags: [backups]
+      summary: Preview restorable settings changes
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/backups/{id}/restore:
+    post:
+      tags: [backups]
+      summary: Restore settings from a backup (requires re-authentication, reason, and confirmation "RESTORE")
+      parameters:
+        - $ref: "#/components/parameters/Id"
+        - $ref: "#/components/parameters/ReauthHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, confirmation]
+              properties:
+                reason:
+                  type: string
+                  minLength: 10
+                  maxLength: 500
+                confirmation:
+                  type: string
+                  enum: [RESTORE]
+                scope:
+                  type: array
+                  items:
+                    type: string
+                    enum: [settings]
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "422":
+          description: Only the settings scope can be restored through the API
+  /api/v1/monitoring/summary:
+    get:
+      tags: [monitoring]
+      summary: Measured platform counters and storage probe
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/monitoring/alerts:
+    get:
+      tags: [monitoring]
+      summary: Active alerts derived from measured state
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/monitoring/events:
+    get:
+      tags: [monitoring]
+      summary: Recent system events
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/monitoring/errors:
+    get:
+      tags: [monitoring]
+      summary: Recent API errors
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/monitoring/access-logs:
+    get:
+      tags: [monitoring]
+      summary: Administrator managed-content access log
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/audit:
+    get:
+      tags: [audit]
+      summary: List audit entries with filters
+      parameters:
+        - name: actorId
+          in: query
+          schema:
+            type: string
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: result
+          in: query
+          schema:
+            type: string
+            enum: [success, failure, denied]
+        - name: severity
+          in: query
+          schema:
+            type: string
+            enum: [info, warning, critical]
+        - name: targetType
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - $ref: "#/components/parameters/Page"
+        - $ref: "#/components/parameters/PageSize"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/audit/verify:
+    get:
+      tags: [audit]
+      summary: Verify the SHA-256 audit hash chain
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            maximum: 20000
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+  /api/v1/audit/export:
+    get:
+      tags: [audit]
+      summary: Export filtered audit entries as CSV (also audited)
+      responses:
+        "200":
+          description: UTF-8 CSV with a BOM
+          content:
+            text/csv:
+              schema:
+                type: string
+  /api/v1/audit/{id}:
+    get:
+      tags: [audit]
+      summary: Audit entry detail
+      parameters:
+        - $ref: "#/components/parameters/Id"
+      responses:
+        "200":
+          $ref: "#/components/responses/Success"
+        "404":
+          $ref: "#/components/responses/NotFound"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+    deviceHeader:
+      type: apiKey
+      in: header
+      name: x-kinova-device
+    reauthHeader:
+      type: apiKey
+      in: header
+      name: x-kinova-reauth
+    idempotencyHeader:
+      type: apiKey
+      in: header
+      name: Idempotency-Key
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    Token:
+      name: token
+      in: path
+      required: true
+      schema:
+        type: string
+    ProviderId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+        example: sp-cloudflare-r2
+    SettingKey:
+      name: key
+      in: path
+      required: true
+      schema:
+        type: string
+        example: general.appName
+    Page:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSize:
+      name: pageSize
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    DeviceHeader:
+      name: x-kinova-device
+      in: header
+      description: Active device id; required for envelope-scoped reads and writes
+      schema:
+        type: string
+    ReauthHeader:
+      name: x-kinova-reauth
+      in: header
+      description: Single-use token from `POST /api/v1/auth/reauth`
+      required: true
+      schema:
+        type: string
+    IdempotencyHeader:
+      name: Idempotency-Key
+      in: header
+      description: 8-128 chars of A-Z, a-z, 0-9, dot, underscore, colon, or dash
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+        pattern: "^[A-Za-z0-9._:-]+$"
+  schemas:
+    LoginRequest:
+      type: object
+      required: [email, password, deviceLabel]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+        deviceLabel:
+          type: string
+    DeviceInput:
+      type: object
+      required: [name, os, model, publicKey, alg]
+      properties:
+        name:
+          type: string
+        os:
+          type: string
+        model:
+          type: string
+        publicKey:
+          type: string
+          minLength: 16
+          maxLength: 4096
+        alg:
+          type: string
+          enum: [x25519, p256]
+    InvitationCreate:
+      type: object
+      properties:
+        role:
+          type: string
+          enum: [admin, member, restricted]
+        maxUses:
+          type: integer
+          minimum: 1
+          maximum: 50
+        expiresInHours:
+          type: integer
+          minimum: 1
+          maximum: 720
+    Envelope:
+      type: object
+      required: [recipientType, recipientId, wrappedKey, alg]
+      properties:
+        recipientType:
+          type: string
+          enum: [device, admin_key]
+        recipientId:
+          type: string
+        wrappedKey:
+          type: string
+        alg:
+          type: string
+          example: x25519
+    EnvelopeList:
+      type: object
+      required: [envelopes]
+      properties:
+        envelopes:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/Envelope"
+    SendMessageRequest:
+      type: object
+      required: [ciphertext, encryptionMode, envelopes]
+      properties:
+        kind:
+          type: string
+          enum: [text, image, file, voice, system]
+          default: text
+        ciphertext:
+          type: string
+          minLength: 16
+        encryptionMode:
+          type: string
+          enum: [managed, e2ee]
+          description: Must equal the current server encryption mode
+        keyVersion:
+          type: integer
+          minimum: 1
+          default: 1
+        envelopes:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/Envelope"
+    UploadAuthorizeRequest:
+      type: object
+      required: [conversationId, name, mimeType, sizeBytes]
+      properties:
+        conversationId:
+          type: string
+        name:
+          type: string
+          maxLength: 255
+        mimeType:
+          type: string
+        sizeBytes:
+          type: integer
+          minimum: 1
+        checksumSha256:
+          type: string
+          pattern: "^[a-fA-F0-9]{64}$"
+        encryptionMode:
+          type: string
+          enum: [managed, e2ee]
+          description: Must equal the current server encryption mode
+    ErrorEnvelope:
+      type: object
+      required: [success, error]
+      properties:
+        success:
+          type: boolean
+          const: false
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              examples: [validation_error, forbidden, not_found, session_revoked, envelope_coverage]
+            message:
+              type: string
+            details:
+              description: Optional structured details
+  responses:
+    Success:
+      description: Successful response envelope
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [success, data]
+            properties:
+              success:
+                type: boolean
+                const: true
+              data:
+                description: Endpoint-specific payload
+              meta:
+                type: object
+                additionalProperties: true
+    BadRequest:
+      description: Validation or request error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Unauthorized:
+      description: Missing, invalid, expired, or revoked credentials
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Forbidden:
+      description: Authenticated but not permitted (role, membership, re-auth, or E2EE policy)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    NotFound:
+      description: The resource does not exist or is not visible to the caller
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Conflict:
+      description: State conflict such as a duplicate key, archived conversation, or missing coverage
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Gone:
+      description: The invitation expired, was exhausted, or was cancelled
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    RateLimited:
+      description: Too many attempts or requests
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"

@@ -43,21 +43,27 @@ Deliverable: a safe, tested local installation path from a terminal command to a
 
 ## Phase 2 — Core API and authentication
 
-**Status: In progress** — storage foundation only; authentication and membership are not started.
+**Status: Implemented (backend and API)** — see [backend architecture](./architecture/backend.md) and the [API reference](./api/README.md).
 
-- Google Drive storage provider behind a `StorageProvider` interface, used by a Worker file API (upload, list, download, delete, quota) with D1 metadata.
-- Installer OAuth connection with a temporary administrator token guarding the file API until member authentication exists.
-- Business endpoints on Cloudflare Workers (beyond health/version/file storage).
-- D1 schema and migration tooling (ordered migrations are applied by the installer; membership schema pending).
-- Family membership, roles (administrator vs. member).
-- Scoped, expiring, revocable invitations (link-based first).
-- OpenAPI contract for the core endpoints.
+- Separate user identity, family membership/role, and admin account; secure one-time bootstrap, rotating sessions, revocation, rate limiting, and login history.
+- Members, invitations (expiry, max uses, atomic redemption, revocation), and devices with client-generated keys and immediate revocation.
+- Conversations, messages, key envelopes, and receipts; server-side Managed and E2EE modes; administrator content access with re-authentication, reason, and audit records.
+- Files and media with chunk-friendly transfer, MIME/size/access checks, checksums, and revocation; storage provider API with honest capability states instead of fake success.
+- Central settings, encrypted backup/restore, monitoring, and an append-only audit API with a hash chain.
+- D1 schema with 36 tables and three versioned migrations; OpenAPI contract covering 87 routes; Persian and English documentation.
+
+Remaining:
+
+- Real client-side cryptography (envelope generation/opening in client apps, not in the Worker).
+- Wiring the React admin panel to the real API (the typed client exists; pages still use mock data).
+- Real Cloudflare deployment and remote D1 migration (explicitly out of scope for this phase, so not done).
 
 ## Phase 3 — React administration dashboard
 
-**Status: Planned**
+**Status: UI built with mock data; API integration pending**
 
 - Vite + React + TypeScript app, separate from the local setup UI.
+- The typed API client with error/session/permission handling exists; pages still use mock data and must not be presented as real data.
 - Setup flow that consumes the installer's validated state.
 - Membership and invitation management.
 - Deployment history and health surfaces.
@@ -65,19 +71,19 @@ Deliverable: a safe, tested local installation path from a terminal command to a
 
 ## Phase 4 — Messaging and media
 
-**Status: Planned**
+**Status: Server-side model implemented; client-side cryptography pending**
 
-- End-to-end encryption **design first**, then implementation, before private messaging is enabled.
-- Messaging API behind the encryption design.
+- The envelope model and Managed/E2EE separation exist server-side; generating and opening envelopes is the client app's job.
+- The messaging and media API is available; real client-side cryptography must be completed in the client repository before private messaging is enabled.
 - Private media stored in the family's Google Drive and served through the Worker (R2 remains an optional provider).
 - QR-based device onboarding built on scoped invitation tokens.
 
 ## Phase 5 — Operations
 
-**Status: Planned**
+**Status: Partially implemented**
 
-- Quota monitoring and scheduled jobs.
-- Health checks, diagnostics, deployment history, recovery.
+- Monitoring, events, errors, access logs, and the hash-chained audit API are implemented.
+- Scheduled jobs, the update executor, and deployment diagnostics/recovery are not implemented yet.
 - Update executor with a trusted local execution path.
 - Expanded tests and CI coverage.
 
