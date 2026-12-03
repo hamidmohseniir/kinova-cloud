@@ -178,13 +178,19 @@ function timeoutSignal(ms: number): AbortSignal {
 }
 
 async function fetchJson(url: string, fetchImpl: typeof fetch, timeoutMs: number): Promise<unknown> {
-  const response = await fetchImpl(url, {
-    method: "GET",
-    headers: { accept: "application/json" },
-    credentials: "omit",
-    cache: "no-store",
-    signal: timeoutSignal(timeoutMs),
-  });
+  let response: Response;
+  try {
+    response = await fetchImpl(url, {
+      method: "GET",
+      headers: { accept: "application/json" },
+      credentials: "omit",
+      cache: "no-store",
+      redirect: "error",
+      signal: timeoutSignal(timeoutMs),
+    });
+  } catch {
+    throw new ConfigError("config_unreachable", "The configuration request could not be completed.");
+  }
   if (response.status === 404) return null;
   if (!response.ok) {
     throw new ConfigError("config_unreachable", `The configuration request returned HTTP ${response.status}.`);

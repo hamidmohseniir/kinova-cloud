@@ -35,12 +35,14 @@ function discovery(overrides: Record<string, unknown> = {}): Response {
 
 function fakeFetch(handler: (url: string) => Response | Promise<Response>) {
   const calls: string[] = [];
-  const fetchImpl = vi.fn(async (input: string | URL | Request) => {
+  const inits: RequestInit[] = [];
+  const fetchImpl = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     calls.push(url);
+    inits.push(init ?? {});
     return handler(url);
   });
-  return { fetchImpl: fetchImpl as unknown as typeof fetch, calls };
+  return { fetchImpl: fetchImpl as unknown as typeof fetch, calls, inits };
 }
 
 describe("normalizeApiBase", () => {
@@ -210,6 +212,38 @@ describe("loadRuntimeConfig", () => {
     const { fetchImpl } = fakeFetch(() => response({}, 500));
     await expect(loadRuntimeConfig({ fetchImpl, baseUri: "https://admin.example.com/" })).rejects.toMatchObject({
       code: "config_unreachable",
+    });
+  });
+
+  it("requests configuration with credentials omitted and redirects rejected", async () => {
+    const { fetchImpl, inits } = fakeFetch((url) =>
+      url.endsWith("kinova-runtime-config.json") ? response({}, 404) : discovery(),
+    );
+    await loadRuntimeConfig({ fetchImpl, baseUri: "https://admin.example.com/" });
+    expect(inits).toHaveLength(2);
+    for (const init of inits) {
+      expect(init.credentials).toBe("omit");
+      expect(init.redirect).toBe("error");
+      expect(init.cache).toBe("no-store");
+    }
+  });
+
+  it("normalizes a network failure while loading the runtime file", async () => {
+    const { fetchImpl } = fakeFetch(() => {
+      throw new TypeError("Failed to fetch");
+    });
+    await expect(loadRuntimeConfig({ fetchImpl, baseUri: "https://admin.example.com/" })).rejects.toMatchObject({
+      code: "config_unreachable",
+    });
+  });
+
+  it("reports an unreachable discovery endpoint after a network failure", async () => {
+    const { fetchImpl } = fakeFetch((url) => {
+      if (url.endsWith("kinova-runtime-config.json")) return response({}, 404);
+      throw new TypeError("Failed to fetch");
+    });
+    await expect(loadRuntimeConfig({ fetchImpl, baseUri: "https://admin.example.com/" })).rejects.toMatchObject({
+      code: "discovery_failed",
     });
   });
 
