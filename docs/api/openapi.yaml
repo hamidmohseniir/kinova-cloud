@@ -11,6 +11,14 @@ info:
     obtained from `POST /api/v1/auth/reauth`. Device-bound operations require the
     `x-kinova-device` header with an active device id.
 
+    Public runtime discovery is served by `GET /api/v1/setup/public-config` and
+    contains no secrets. Browser clients keep the access token in memory and use
+    the HttpOnly `kinova_refresh` cookie (`Path=/api/v1/auth`) to rotate sessions.
+    Cookie-based `POST /api/v1/auth/refresh` and `POST /api/v1/auth/logout` must be
+    sent from an allowlisted Origin, so they reject requests without a trusted
+    `Origin` header. Cross-origin deployments set `SameSite=None; Secure`, while
+    same-origin deployments keep `SameSite=Strict`.
+
     Message and file content is always ciphertext produced on the client. The
     server stores per-recipient key envelopes; it never stores the administrator
     private key. Managed mode adds an envelope for every active administrator
@@ -19,9 +27,9 @@ info:
     name: MIT
 servers:
   - url: /
-    description: Same origin as the deployed Worker
+    description: Same origin as the deployed Worker (preferred default for the admin panel)
   - url: https://core-api.example.test
-    description: Placeholder for a deployed Worker origin
+    description: Separate-origin deployment; the admin panel resolves this at runtime from `kinova-runtime-config.json`
 tags:
   - name: setup
   - name: auth
@@ -48,6 +56,32 @@ paths:
       responses:
         "200":
           $ref: "#/components/responses/Success"
+  /api/v1/setup/public-config:
+    get:
+      tags: [setup]
+      summary: Read public runtime discovery for this installation
+      description: |
+        Returns the stable public installation id, API version, optional canonical
+        API base, setup status, capability flags, and auth metadata. Safe to call
+        before setup completes. It contains no secrets, private keys, or tokens.
+        Browser CORS responses follow the deployment allowlist
+        (`KINOVA_ALLOWED_ORIGINS`); separate-origin admin deployments must add
+        their admin origin there.
+      security: []
+      responses:
+        "200":
+          description: Public runtime configuration
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    const: true
+                  data:
+                    $ref: "#/components/schemas/PublicConfig"
   /api/v1/setup/bootstrap:
     post:
       tags: [setup]
@@ -93,7 +127,16 @@ paths:
               $ref: "#/components/schemas/LoginRequest"
       responses:
         "200":
-          $ref: "#/components/responses/Success"
+          description: Signed-in identity and session tokens. Also sets the HttpOnly `kinova_refresh` cookie.
+          headers:
+            Set-Cookie:
+              description: Rotating refresh cookie (`HttpOnly`, `Path=/api/v1/auth`).
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "429":
@@ -102,31 +145,65 @@ paths:
     post:
       tags: [auth]
       summary: Rotate a refresh token and issue a new access token
+      description: |
+        Accepts the refresh token either in the JSON body (`refreshToken`) or in
+        the HttpOnly `kinova_refresh` cookie. When the cookie is used, the request
+        must come from an allowlisted `Origin`; otherwise it fails with
+        `origin_required` or `origin_not_allowed`. Every successful refresh
+        rotates the cookie.
       security: []
       requestBody:
-        required: true
+        required: false
         content:
           application/json:
             schema:
               type: object
-              required: [refreshToken]
               properties:
                 refreshToken:
                   type: string
       responses:
         "200":
-          $ref: "#/components/responses/Success"
+          description: New access and refresh tokens; rotated Set-Cookie.
+          headers:
+            Set-Cookie:
+              description: Rotated refresh cookie (`HttpOnly`, `Path=/api/v1/auth`).
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /api/v1/auth/logout:
     post:
       tags: [auth]
       summary: Revoke the current session
+      description: |
+        Revokes the session identified by the bearer token, or by the
+        `kinova_refresh` cookie when no bearer token is present. Cookie-based
+        logout requires an allowlisted `Origin`. The refresh cookie is cleared.
+      security:
+        - bearerAuth: []
+        - refreshCookie: []
       responses:
         "200":
-          $ref: "#/components/responses/Success"
+          description: Session revoked; refresh cookie cleared.
+          headers:
+            Set-Cookie:
+              description: Clears the refresh cookie (`Max-Age=0`).
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SuccessEnvelope"
         "401":
           $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
   /api/v1/auth/logout-all:
     post:
       tags: [auth]
@@ -1373,6 +1450,14 @@ components:
     bearerAuth:
       type: http
       scheme: bearer
+    refreshCookie:
+      type: apiKey
+      in: cookie
+      name: kinova_refresh
+      description: |
+        HttpOnly rotating refresh cookie set by login/refresh and cleared by
+        logout. `Path=/api/v1/auth`. Cookie-authenticated refresh and logout
+        require an allowlisted `Origin`.
     deviceHeader:
       type: apiKey
       in: header
@@ -1578,6 +1663,83 @@ components:
               type: string
             details:
               description: Optional structured details
+    SuccessEnvelope:
+      type: object
+      required: [success, data]
+      properties:
+        success:
+          type: boolean
+          const: true
+        data:
+          description: Endpoint-specific payload
+        meta:
+          type: object
+          additionalProperties: true
+    PublicConfig:
+      type: object
+      required: [schemaVersion, installationId, apiVersion, environment, setup, capabilities, auth]
+      properties:
+        schemaVersion:
+          type: integer
+          const: 1
+        installationId:
+          type: string
+          description: Stable public installation id generated once and preserved across updates and redeploys.
+          pattern: "^kin_[A-Za-z0-9_-]{16,}$"
+          example: kin_7QpV4mS1rXa9ZtB2
+        apiVersion:
+          type: string
+          const: v1
+        apiBaseUrl:
+          type: [string, "null"]
+          format: uri
+          description: Canonical HTTPS origin when `KINOVA_PUBLIC_API_URL` is set and safe, otherwise null.
+          example: https://cloud.example.test
+        environment:
+          type: string
+          description: Deployment environment label (defaults to production).
+          examples: [production, staging, development]
+        setup:
+          type: object
+          required: [completed]
+          properties:
+            completed:
+              type: boolean
+        capabilities:
+          type: object
+          required: [messaging, files, backups, audit, adminContentAccess, e2ee, directUpload, scheduledJobs]
+          properties:
+            messaging:
+              type: boolean
+            files:
+              type: boolean
+            backups:
+              type: boolean
+            audit:
+              type: boolean
+            adminContentAccess:
+              type: boolean
+              description: Supported by the API, but the browser panel has no admin device key to decrypt content.
+            e2ee:
+              type: boolean
+            directUpload:
+              type: boolean
+              const: false
+            scheduledJobs:
+              type: boolean
+              const: false
+        auth:
+          type: object
+          required: [login, refreshCookie, reauth, deviceHeader]
+          properties:
+            login:
+              type: boolean
+            refreshCookie:
+              type: boolean
+            reauth:
+              type: boolean
+            deviceHeader:
+              type: boolean
   responses:
     Success:
       description: Successful response envelope

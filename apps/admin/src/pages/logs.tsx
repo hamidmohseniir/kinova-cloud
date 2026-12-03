@@ -71,7 +71,7 @@ export function LogsPage() {
     <>
       <PageHeader
         title="گزارش فعالیت‌ها و خطاها"
-        description="همه رویدادهای مدیریتی، امنیتی و خطاها با فیلتر و جزئیات کامل. در نسخه واقعی این گزارش append-only و قابل راستی‌آزمایی خواهد بود."
+        description="رویدادهای مدیریتی، امنیتی و خطاها با فیلتر و جزئیات. گزارش از سمت سرور فقط-افزودنی است و از این رابط قابل ویرایش یا حذف نیست."
         meta={
           <>
             <Badge tone="info">{formatNumber(state.events.length)} رخداد</Badge>
@@ -88,8 +88,8 @@ export function LogsPage() {
       />
 
       <SectionHint>
-        برای جلوگیری از دستکاری، طراحی نهایی Backend باید گزارش را فقط-افزودنی نگه دارد و زنجیره هش (hash chain) هر رخداد را
-        حفظ کند. تغییر یا حذف رخداد در این رابط ممکن نیست.
+        گزارش حسابرسی از سمت سرور فقط-افزودنی است و امکان ویرایش یا حذف رخداد در این رابط وجود ندارد. خروجی CSV در
+        مرورگر از رخدادهای بارگذاری‌شده ساخته می‌شود؛ API فعلی خروجی سرورساید ارائه نمی‌دهد.
       </SectionHint>
 
       <Card>
@@ -123,7 +123,15 @@ export function LogsPage() {
         </div>
 
         {rows.length === 0 ? (
-          <EmptyState icon="list" title="رخدادی با این فیلتر نیست" description="فیلترها یا عبارت جستجو را تغییر دهید." />
+          <EmptyState
+            icon="list"
+            title={state.events.length === 0 ? "رخدادی از API دریافت نشد" : "رخدادی با این فیلتر نیست"}
+            description={
+              state.events.length === 0
+                ? "گزارش حسابرسی خالی است یا هنوز بارگذاری نشده است."
+                : "فیلترها یا عبارت جستجو را تغییر دهید."
+            }
+          />
         ) : (
           <div className="table-wrap">
             <table className="table">
@@ -188,7 +196,7 @@ export function LogsPage() {
                   value: (
                     <span className="row" style={{ gap: 6 }}>
                       <Icon name="shieldCheck" size={15} />
-                      ثبت‌شده در زنجیره حسابرسی (Mock)
+                      ثبت‌شده در گزارش حسابرسی سرور (بدون امکان ویرایش از پنل)
                     </span>
                   ),
                 },

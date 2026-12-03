@@ -1,48 +1,62 @@
 import { KinovaApiClient, MemoryTokenStore, ApiError } from "./client";
-import type { TokenStore } from "./client";
-import type { ApiModeInfo } from "./types";
+import { KinovaAdminApi } from "./endpoints";
+import {
+  ConfigError,
+  defaultAdminMode,
+  devApiBase,
+  loadRuntimeConfig,
+  type RuntimeConfig,
+} from "../runtime-config";
 
 export { KinovaApiClient, MemoryTokenStore, ApiError } from "./client";
+export { KinovaAdminApi } from "./endpoints";
 export type { ApiClientOptions, RequestOptions, RawResponse, TokenStore } from "./client";
 export * from "./types";
+export { ConfigError } from "../runtime-config";
+export type { RuntimeConfig, ConfigErrorCode } from "../runtime-config";
 
-interface AdminEnv {
-  VITE_KINOVA_API_URL?: string;
-  VITE_KINOVA_API_MODE?: string;
+export interface RealApiRuntime {
+  mode: "real";
+  config: RuntimeConfig;
+  client: KinovaApiClient;
+  api: KinovaAdminApi;
 }
 
-function readEnv(): AdminEnv {
-  const env = (import.meta as { env?: AdminEnv }).env;
-  return env ?? {};
+export interface MockApiRuntime {
+  mode: "mock";
+}
+
+export type ApiRuntime = RealApiRuntime | MockApiRuntime;
+
+export interface BootstrapOptions {
+  fetchImpl?: typeof fetch;
+  baseUri?: string;
+  devApiBase?: string | null;
+  onSessionCleared?: () => void;
 }
 
 /**
- * The admin panel keeps its mock store by default. A real connection is only
- * used when the build explicitly opts in, so mock data is never presented as
- * live backend data.
+ * Resolves the runtime configuration for this installation and builds the API
+ * client. A single build therefore serves every installation: the API origin
+ * comes from discovery, never from a compiled-in developer URL.
+ *
+ * Mock mode is only reachable in an explicit development build that sets
+ * VITE_KINOVA_ADMIN_MODE=mock; production builds always use the real API.
  */
-export function apiMode(): ApiModeInfo {
-  const env = readEnv();
-  const mode = env.VITE_KINOVA_API_MODE === "real" ? "real" : "mock";
-  const baseUrl = env.VITE_KINOVA_API_URL?.trim() || null;
-  if (mode === "real" && !baseUrl) {
-    throw new Error(
-      "VITE_KINOVA_API_MODE=real requires VITE_KINOVA_API_URL pointing at the Kinova core API origin.",
-    );
+export async function bootstrapApi(options: BootstrapOptions = {}): Promise<ApiRuntime> {
+  if (defaultAdminMode() === "mock") {
+    return { mode: "mock" };
   }
-  return { mode, baseUrl: mode === "real" ? baseUrl : null };
-}
-
-let client: KinovaApiClient | null = null;
-
-/** Returns null in mock mode; pages must keep using the mock store then. */
-export function getApiClient(store?: TokenStore): KinovaApiClient | null {
-  const info = apiMode();
-  if (info.mode !== "real" || !info.baseUrl) return null;
-  if (!client) client = new KinovaApiClient({ baseUrl: info.baseUrl, store });
-  return client;
-}
-
-export function isRealApiEnabled(): boolean {
-  return apiMode().mode === "real";
+  const config = await loadRuntimeConfig({
+    fetchImpl: options.fetchImpl,
+    baseUri: options.baseUri,
+    devApiBase: options.devApiBase ?? devApiBase(),
+  });
+  const client = new KinovaApiClient({
+    baseUrl: config.apiBaseUrl,
+    fetchImpl: options.fetchImpl,
+    store: new MemoryTokenStore(),
+    onSessionCleared: options.onSessionCleared,
+  });
+  return { mode: "real", config, client, api: new KinovaAdminApi(client) };
 }

@@ -397,3 +397,44 @@ export async function revokeSession(
     sessionId,
   );
 }
+
+export async function revokeSessionByRefreshToken(
+  db: D1Database,
+  refreshToken: string,
+  reason: string,
+  now: () => Date,
+): Promise<{
+  revoked: boolean;
+  sessionId: string | null;
+  userId: string | null;
+  memberId: string | null;
+  adminId: string | null;
+}> {
+  const hash = await sha256Hex(refreshToken);
+  const row = await queryFirst<{
+    id: string;
+    user_id: string;
+    member_id: string | null;
+    admin_id: string | null;
+  }>(
+    db,
+    `SELECT s.id, s.user_id, fm.id AS member_id, aa.id AS admin_id
+       FROM sessions s
+       JOIN users u ON u.id = s.user_id
+       LEFT JOIN family_members fm ON fm.user_id = u.id
+       LEFT JOIN admin_accounts aa ON aa.user_id = u.id
+      WHERE s.refresh_token_hash = ? AND s.revoked_at IS NULL`,
+    hash,
+  );
+  if (!row) {
+    return { revoked: false, sessionId: null, userId: null, memberId: null, adminId: null };
+  }
+  await revokeSession(db, row.id, reason, now);
+  return {
+    revoked: true,
+    sessionId: row.id,
+    userId: row.user_id,
+    memberId: row.member_id,
+    adminId: row.admin_id,
+  };
+}

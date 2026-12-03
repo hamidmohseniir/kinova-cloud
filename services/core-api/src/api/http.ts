@@ -258,11 +258,90 @@ function allowedOrigins(env: CoreApiEnv): string[] {
     .filter(Boolean);
 }
 
+export const REFRESH_COOKIE = "kinova_refresh";
+
+export function readCookie(request: Request, name: string): string | null {
+  const header = request.headers.get("cookie");
+  if (!header) return null;
+  for (const part of header.split(";")) {
+    const separator = part.indexOf("=");
+    if (separator === -1) continue;
+    if (part.slice(0, separator).trim() !== name) continue;
+    const value = part.slice(separator + 1).trim();
+    return value || null;
+  }
+  return null;
+}
+
+/**
+ * The cookie is only accepted from the API's own origin or an explicitly
+ * allowlisted admin origin; this is the CSRF boundary for cookie refresh.
+ */
+export function assertTrustedOrigin(request: Request, env: CoreApiEnv): void {
+  const origin = request.headers.get("origin");
+  if (!origin) {
+    throw new ApiError(403, "origin_required", "This request must include a trusted Origin header.");
+  }
+  const requestOrigin = new URL(request.url).origin;
+  if (origin === requestOrigin || allowedOrigins(env).includes(origin)) return;
+  throw new ApiError(403, "origin_not_allowed", "The request origin is not allowed.");
+}
+
+function refreshCookieAttributes(request: Request): { secure: boolean; sameSite: string } {
+  const secure = new URL(request.url).protocol === "https:";
+  const origin = request.headers.get("origin");
+  const crossOrigin = origin !== null && origin !== new URL(request.url).origin;
+  return {
+    secure,
+    // Cross-site XHR requires SameSite=None, which browsers only honour with Secure.
+    sameSite: crossOrigin && secure ? "None" : "Strict",
+  };
+}
+
+export function refreshCookieHeader(
+  request: Request,
+  token: string,
+  maxAgeSeconds: number,
+): string {
+  const { secure, sameSite } = refreshCookieAttributes(request);
+  return [
+    `${REFRESH_COOKIE}=${token}`,
+    "Path=/api/v1/auth",
+    "HttpOnly",
+    `SameSite=${sameSite}`,
+    secure ? "Secure" : null,
+    `Max-Age=${Math.max(0, Math.floor(maxAgeSeconds))}`,
+  ]
+    .filter(Boolean)
+    .join("; ");
+}
+
+export function clearRefreshCookieHeader(request: Request): string {
+  const { secure, sameSite } = refreshCookieAttributes(request);
+  return [
+    `${REFRESH_COOKIE}=`,
+    "Path=/api/v1/auth",
+    "HttpOnly",
+    `SameSite=${sameSite}`,
+    secure ? "Secure" : null,
+    "Max-Age=0",
+  ]
+    .filter(Boolean)
+    .join("; ");
+}
+
+export function withSetCookie(response: Response, cookie: string): Response {
+  const headers = new Headers(response.headers);
+  headers.append("set-cookie", cookie);
+  return new Response(response.body, { status: response.status, headers });
+}
+
 export function corsHeaders(request: Request, env: CoreApiEnv): Record<string, string> {
   const origin = request.headers.get("origin");
   if (!origin || !allowedOrigins(env).includes(origin)) return {};
   return {
     "access-control-allow-origin": origin,
+    "access-control-allow-credentials": "true",
     "access-control-allow-methods": "GET, POST, PATCH, PUT, DELETE, OPTIONS",
     "access-control-allow-headers":
       "authorization, content-type, x-kinova-device, x-kinova-reauth, idempotency-key, x-kinova-file-name, x-kinova-checksum",

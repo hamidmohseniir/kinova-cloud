@@ -2,7 +2,7 @@
 
 # نمای کلی معماری
 
-> وضعیت: موتور استقرار و رابط نصب (فاز ۱) و بک‌اند/API واقعی (فاز ۲) پیاده‌سازی شده‌اند. آنچه ساخته شده در [معماری بک‌اند](architecture/backend.md)، [معماری امنیتی](security/architecture.md) و [مرجع API](api/README.md) توصیف شده است؛ این صفحه نمای کلی برنامه‌ریزی‌شده‌ی پلتفرم است. برای موتور استقرار به [deployment-engine.md](deployment-engine.md) مراجعه کنید.
+> وضعیت: موتور استقرار و رابط نصب (فاز ۱) و بک‌اند/API واقعی (فاز ۲) پیاده‌سازی شده‌اند. آنچه ساخته شده در [معماری بک‌اند](architecture/backend.md)، [معماری امنیتی](security/architecture.md) و [مرجع API](api/README.md) توصیف شده است؛ این صفحه نمای کلی برنامه‌ریزی‌شده‌ی پلتفرم است. برای موتور استقرار به [deployment-engine.md](deployment-engine.md) و برای نحوه‌ی یافتن و اعتبارسنجی API یک نصب مشخص توسط پنل مدیریت به [admin-runtime.md](admin-runtime.md) مراجعه کنید.
 
 - [English](../en/architecture-overview.md)
 

@@ -1,4 +1,5 @@
-import { AreaChart, BarChart, Gauge, Sparkline } from "../components/charts";
+import { useState } from "react";
+import { AreaChart, BarChart, Gauge } from "../components/charts";
 import { Icon, type IconName } from "../components/Icon";
 import { Badge, Button, Card, EmptyState, PageHeader, Progress } from "../components/primitives";
 import { eventTypeLabels, healthStatusLabels } from "../i18n/fa";
@@ -13,7 +14,6 @@ function StatCard({
   label,
   value,
   hint,
-  spark,
 }: {
   to: string;
   icon: IconName;
@@ -21,7 +21,6 @@ function StatCard({
   label: string;
   value: string;
   hint: string;
-  spark?: number[];
 }) {
   return (
     <a className="stat-card" href={routeHref(to)}>
@@ -29,7 +28,6 @@ function StatCard({
         <span className={`stat-icon tone-${tone ?? "accent"}`}>
           <Icon name={icon} size={20} />
         </span>
-        {spark ? <Sparkline values={spark} tone={tone === "warn" || tone === "bad" ? "warn" : "accent"} /> : null}
       </div>
       <div>
         <p className="stat-label">{label}</p>
@@ -41,7 +39,8 @@ function StatCard({
 }
 
 export function DashboardPage() {
-  const { state, pushToast } = useStore();
+  const { state, pushToast, refresh, lastLoadedAt } = useStore();
+  const [refreshing, setRefreshing] = useState(false);
   const activeMembers = state.members.filter((member) => member.status === "active");
   const onlineMembers = activeMembers.filter((member) => member.online).length;
   const activeDevices = state.devices.filter((device) => device.status === "active");
@@ -50,14 +49,23 @@ export function DashboardPage() {
   const defaultProvider = state.providers.find((provider) => provider.isDefault) ?? state.providers[0];
   const totalQuota = defaultProvider?.quota?.totalBytes ?? null;
   const usedQuota = defaultProvider?.quota?.usedBytes ?? 0;
-  const usedPercent = totalQuota ? (usedQuota / totalQuota) * 100 : 0;
+  const usedPercent = totalQuota ? Math.round((usedQuota / totalQuota) * 100) : 0;
   const lastBackup = state.backups[0];
   const lastBackupProvider = state.providers.find((provider) => provider.id === lastBackup?.destinationId);
   const alerts = state.events.filter((event) => event.severity !== "info").slice(0, 4);
   const activity = state.events.slice(0, 6);
   const degraded = state.health.filter((service) => service.status !== "healthy");
-  const storageSpark = state.storageTrend.map((point) => point.value);
-  const messageSpark = state.messageTrend.map((point) => point.value);
+  const warnPercent = Number(state.settings.find((setting) => setting.id === "quota.warnPercent")?.value ?? 85);
+  const perMemberGb = Number(state.settings.find((setting) => setting.id === "quota.perMemberGb")?.value ?? 0);
+  const includeKeyRecords = Boolean(state.settings.find((setting) => setting.id === "backup.includeKeyRecords")?.value);
+
+  const reload = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    await refresh();
+    setRefreshing(false);
+    pushToast({ tone: "info", title: "درخواست به‌روزرسانی ارسال شد", description: "وضعیت هر بخش پس از پاسخ API به‌روز می‌شود." });
+  };
 
   return (
     <>
@@ -66,24 +74,21 @@ export function DashboardPage() {
         description="نمای کلی سلامت سامانه، ظرفیت ذخیره‌سازی و فعالیت خانواده در یک نگاه."
         meta={
           <>
-            <Badge tone={degraded.length > 0 ? "warn" : "ok"} dot>
-              {degraded.length > 0 ? `${formatNumber(degraded.length)} سرویس نیازمند بررسی` : "همه سرویس‌ها سالم"}
+            <Badge tone={state.health.length === 0 ? "muted" : degraded.length > 0 ? "warn" : "ok"} dot>
+              {state.health.length === 0
+                ? "وضعیت سلامت در دسترس نیست"
+                : degraded.length > 0
+                  ? `${formatNumber(degraded.length)} سرویس نیازمند بررسی`
+                  : "همه سرویس‌ها سالم"}
             </Badge>
-            <span className="muted small">آخرین به‌روزرسانی: {formatDateTime(new Date().toISOString())}</span>
+            <span className="muted small">
+              آخرین بارگذاری: {lastLoadedAt ? formatDateTime(lastLoadedAt) : "—"}
+            </span>
           </>
         }
         actions={
-          <Button
-            icon="refresh"
-            onClick={() =>
-              pushToast({
-                tone: "info",
-                title: "همگام‌سازی شبیه‌سازی شد",
-                description: "در نسخه واقعی، داشبورد از API سلامت و آمار خوانده می‌شود.",
-              })
-            }
-          >
-            به‌روزرسانی داده‌ها
+          <Button icon="refresh" disabled={refreshing} onClick={() => void reload()}>
+            {refreshing ? "در حال به‌روزرسانی…" : "به‌روزرسانی داده‌ها"}
           </Button>
         }
       />
@@ -95,7 +100,6 @@ export function DashboardPage() {
           label="اعضای فعال"
           value={formatNumber(activeMembers.length)}
           hint={`${formatNumber(onlineMembers)} نفر آنلاین · ${formatNumber(state.members.length)} کل اعضا`}
-          spark={[3, 4, 4, 5, 5, activeMembers.length]}
         />
         <StatCard
           to="/devices"
@@ -104,7 +108,6 @@ export function DashboardPage() {
           label="دستگاه‌های متصل"
           value={formatNumber(activeDevices.length)}
           hint={`${formatNumber(state.devices.filter((device) => device.status === "revoked").length)} دستگاه لغوشده`}
-          spark={[4, 5, 6, 7, 8, activeDevices.length]}
         />
         <StatCard
           to="/conversations"
@@ -112,7 +115,6 @@ export function DashboardPage() {
           label="مکالمات و پیام‌ها"
           value={formatNumber(totalMessages)}
           hint={`${formatNumber(state.conversations.length)} مکالمه فعال`}
-          spark={messageSpark.slice(-6)}
         />
         <StatCard
           to="/files"
@@ -121,7 +123,6 @@ export function DashboardPage() {
           label="فایل‌های ذخیره‌شده"
           value={formatBytes(totalFilesBytes)}
           hint={`${formatNumber(state.files.length)} فایل در ${formatNumber(state.providers.filter((p) => p.status === "connected").length)} ارائه‌دهنده`}
-          spark={[2, 3, 5, 6, 8, 11]}
         />
       </div>
 
@@ -132,14 +133,15 @@ export function DashboardPage() {
           subtitle={`${defaultProvider?.name ?? "—"} · ${formatBytes(usedQuota)} از ${totalQuota ? formatBytes(totalQuota) : "نامحدود"}`}
           actions={<a className="link-inline" href={routeHref("/providers")}>مدیریت ذخیره‌سازی</a>}
         >
-          <AreaChart data={state.storageTrend} ariaLabel="نمودار رشد مصرف فضای ذخیره‌سازی در هشت هفته" formatValue={formatBytes} />
-          <div className="chart-legend">
-            <span>
-              <span className="legend-dot" />
-              مصرف تجمعی هفتگی
-            </span>
-            <span>میانگین رشد: ~۴۵۰ مگابایت در هفته</span>
-          </div>
+          {state.storageTrend.length > 0 ? (
+            <AreaChart data={state.storageTrend} ariaLabel="نمودار رشد مصرف فضای ذخیره‌سازی" formatValue={formatBytes} />
+          ) : (
+            <EmptyState
+              icon="activity"
+              title="تاریخچه‌ای ثبت نشده است"
+              description="API فعلی فقط مصرف لحظه‌ای را گزارش می‌کند و سری زمانی مصرف را نگه نمی‌دارد."
+            />
+          )}
         </Card>
 
         <Card title="ظرفیت ذخیره‌سازی" subtitle="ارائه‌دهنده پیش‌فرض و سهمیه خانواده">
@@ -155,7 +157,10 @@ export function DashboardPage() {
                 <p className="cell-strong">{totalQuota ? formatBytes(totalQuota - usedQuota) : "نامشخص"}</p>
               </div>
               <Progress value={usedPercent} label="میزان مصرف فضا" />
-              <p className="muted tiny">آستانه هشدار: ۸۵٪ · سهمیه هر عضو: ۳ گیگابایت</p>
+              <p className="muted tiny">
+                آستانه هشدار: {formatNumber(warnPercent)}٪
+                {perMemberGb > 0 ? ` · سهمیه هر عضو: ${formatNumber(perMemberGb)} گیگابایت` : ""}
+              </p>
             </div>
           </div>
         </Card>
@@ -165,17 +170,18 @@ export function DashboardPage() {
         <Card
           className="chart-card"
           title="فعالیت پیام‌رسانی"
-          subtitle="تعداد پیام‌های ارسال‌شده در ۱۴ روز گذشته"
+          subtitle="روند روزانه پیام‌ها"
           actions={<a className="link-inline" href={routeHref("/conversations")}>مشاهده مکالمات</a>}
         >
-          <BarChart data={state.messageTrend} ariaLabel="نمودار تعداد پیام‌های روزانه" />
-          <div className="chart-legend">
-            <span>
-              <span className="legend-dot" />
-              پیام‌های روزانه
-            </span>
-            <span>اوج فعالیت: روز ۹</span>
-          </div>
+          {state.messageTrend.length > 0 ? (
+            <BarChart data={state.messageTrend} ariaLabel="نمودار تعداد پیام‌های روزانه" />
+          ) : (
+            <EmptyState
+              icon="chat"
+              title="تاریخچه‌ای ثبت نشده است"
+              description="API فعلی شمار کل پیام‌ها را می‌دهد اما سری زمانی روزانه را نگه نمی‌دارد."
+            />
+          )}
         </Card>
 
         <Card
@@ -239,12 +245,12 @@ export function DashboardPage() {
                 </Badge>
               </div>
               <p className="muted small">
-                مقصد: {lastBackupProvider?.name ?? "—"} · حجم: {formatBytes(lastBackup.sizeBytes)} · شامل کلید
-                مدیریتی: {lastBackup.includesKeys ? "بله" : "خیر"}
+                مقصد: {lastBackupProvider?.name ?? "—"} · حجم: {formatBytes(lastBackup.sizeBytes)} · رکورد کلید در
+                پشتیبان: {includeKeyRecords ? "طبق تنظیمات شامل" : "طبق تنظیمات شامل نمی‌شود"}
               </p>
               <div className="row">
-                <Badge tone={lastBackup.checksumOk ? "ok" : "bad"}>
-                  {lastBackup.checksumOk ? "یکپارچگی تأیید شد" : "نیازمند بررسی"}
+                <Badge tone={lastBackup.checksumOk === null ? "muted" : lastBackup.checksumOk ? "ok" : "bad"}>
+                  {lastBackup.checksumOk === null ? "صحت بررسی نشده" : lastBackup.checksumOk ? "یکپارچگی تأیید شد" : "نامعتبر"}
                 </Badge>
                 <span className="muted tiny">
                   مدت اجرا: {formatNumber(Math.round(lastBackup.durationSeconds / 60))} دقیقه
@@ -286,6 +292,9 @@ export function DashboardPage() {
       </div>
 
       <Card title="فعالیت‌های اخیر" subtitle="آخرین عملیات اعضا و مدیر" actions={<a className="link-inline" href={routeHref("/logs")}>مشاهده همه</a>}>
+        {activity.length === 0 ? (
+          <EmptyState icon="activity" title="رخدادی ثبت نشده" description="گزارش حسابرسی خالی است یا هنوز بارگذاری نشده است." />
+        ) : (
         <ul className="activity-list">
           {activity.map((event) => (
             <li key={event.id}>
@@ -319,6 +328,7 @@ export function DashboardPage() {
             </li>
           ))}
         </ul>
+        )}
       </Card>
     </>
   );

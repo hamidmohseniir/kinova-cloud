@@ -16,31 +16,52 @@ import { formatDateTime, formatNumber } from "../lib/format";
 import { useStore } from "../state/store";
 import type { EncryptionMode, SettingItem } from "../state/types";
 
-const groupMeta: { id: string; label: string; icon: IconName; description: string }[] = [
-  { id: "membership", label: "عضویت", icon: "users", description: "سیاست پذیرش اعضا و نقش پیش‌فرض" },
-  { id: "invites", label: "دعوت‌نامه‌ها", icon: "link", description: "اعتبار و محدودیت دعوت دستگاه‌ها" },
-  { id: "sessions", label: "نشست‌ها", icon: "monitor", description: "مهلت بی‌فعالیتی و ابطال نشست" },
-  { id: "security", label: "امنیت", icon: "shield", description: "احراز هویت دومرحله‌ای و تأیید مجدد" },
-  { id: "encryption", label: "رمزنگاری", icon: "key", description: "دوره چرخش کلید و هشدارهای رمزنگاری" },
-  { id: "messaging", label: "پیام‌رسان", icon: "chat", description: "محدودیت‌ها و رفتار پیام‌ها" },
-  { id: "media", label: "رسانه", icon: "image", description: "بارگذاری، پیش‌نمایش و فشرده‌سازی" },
-  { id: "storage", label: "ذخیره‌سازی", icon: "cloud", description: "آستانه ظرفیت و بررسی صحت فایل" },
-  { id: "backup", label: "پشتیبان‌گیری", icon: "backup", description: "زمان‌بندی، نسخه‌ها و کلید" },
-  { id: "retention", label: "نگهداری داده", icon: "archive", description: "مدت نگهداری پیام و فایل" },
-  { id: "notifications", label: "اعلان‌ها", icon: "bell", description: "هشدارهای ظرفیت و امنیت" },
-  { id: "quotas", label: "سهمیه‌ها", icon: "database", description: "سقف کل و سهمیه هر عضو" },
-  { id: "monitoring", label: "نظارت", icon: "activity", description: "فاصله بررسی سلامت و نگهداری گزارش" },
-];
+const groupMeta: Record<string, { label: string; icon: IconName; description: string }> = {
+  general: { label: "عمومی", icon: "sliders", description: "نام فضای خانوادگی و منطقه زمانی" },
+  membership: { label: "عضویت", icon: "users", description: "سیاست پذیرش اعضا و نقش پیش‌فرض" },
+  devices: { label: "دستگاه‌ها", icon: "devices", description: "سقف دستگاه و مهلت نشست" },
+  security: { label: "امنیت", icon: "shield", description: "تأیید مجدد و محدودیت ورود ناموفق" },
+  encryption: { label: "رمزنگاری", icon: "key", description: "حالت رمزنگاری پیام‌ها و فایل‌ها" },
+  messaging: { label: "پیام‌رسان", icon: "chat", description: "محدودیت اندازه پیام و رسیدها" },
+  files: { label: "رسانه و فایل", icon: "image", description: "سقف بارگذاری و مدت نگهداری" },
+  backup: { label: "پشتیبان‌گیری", icon: "backup", description: "نسخه‌های نگهداری و کلیدهای مدیریتی" },
+  retention: { label: "نگهداری داده", icon: "archive", description: "مدت نگهداری گزارش حسابرسی" },
+  cleanup: { label: "پاک‌سازی", icon: "trash", description: "سن پاک‌سازی فایل‌های بدون ارجاع" },
+  transfer: { label: "انتقال", icon: "refresh", description: "اندازه قطعه‌های انتقال" },
+  notifications: { label: "اعلان‌ها", icon: "bell", description: "خلاصه دوره‌ای حسابرسی" },
+  quota: { label: "سهمیه‌ها", icon: "database", description: "سهمیه هر عضو و آستانه هشدار" },
+  monitoring: { label: "نظارت", icon: "activity", description: "فاصله بررسی سلامت و سقف خروجی گزارش" },
+};
+
+const groupOrder = Object.keys(groupMeta);
 
 function sameValue(a: SettingItem["value"], b: SettingItem["value"]) {
   return String(a) === String(b);
 }
 
 export function SettingsPage() {
-  const { state, updateSetting, setEncryptionMode, pushToast } = useStore();
-  const [activeGroup, setActiveGroup] = useState("membership");
+  const { state, saveSettings, setEncryptionMode, pushToast } = useStore();
+  const [activeGroup, setActiveGroup] = useState("general");
   const [drafts, setDrafts] = useState<Record<string, SettingItem["value"]>>({});
   const [modeTarget, setModeTarget] = useState<EncryptionMode | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const groups = useMemo(() => {
+    const ids = Array.from(new Set(state.settings.map((setting) => setting.group)));
+    ids.sort((a, b) => {
+      const indexA = groupOrder.indexOf(a);
+      const indexB = groupOrder.indexOf(b);
+      return (indexA === -1 ? 999 : indexA) - (indexB === -1 ? 999 : indexB);
+    });
+    return ids.map((id) => ({
+      id,
+      ...(groupMeta[id] ?? { label: id, icon: "sliders" as IconName, description: "" }),
+    }));
+  }, [state.settings]);
+
+  const effectiveGroup = groups.some((group) => group.id === activeGroup)
+    ? activeGroup
+    : (groups[0]?.id ?? "");
 
   const valueFor = (setting: SettingItem): SettingItem["value"] => {
     const draft = drafts[setting.id];
@@ -51,7 +72,7 @@ export function SettingsPage() {
     return draft !== undefined && !sameValue(draft, setting.value);
   };
   const dirtySettings = state.settings.filter(isDirty);
-  const currentGroupSettings = state.settings.filter((setting) => setting.group === activeGroup);
+  const currentGroupSettings = state.settings.filter((setting) => setting.group === effectiveGroup);
   const groupDirty = currentGroupSettings.filter(isDirty);
   const sensitiveUnsaved = groupDirty.some((setting) => setting.sensitive);
 
@@ -67,14 +88,22 @@ export function SettingsPage() {
     setDrafts((current) => ({ ...current, [id]: value }));
   };
 
-  const saveGroup = () => {
-    groupDirty.forEach((setting) => updateSetting(setting.id, valueFor(setting)));
+  const saveGroup = async () => {
+    if (groupDirty.length === 0 || saving) return;
+    setSaving(true);
+    const updates = Object.fromEntries(groupDirty.map((setting) => [setting.id, valueFor(setting)]));
+    const result = await saveSettings(updates);
+    setSaving(false);
+    if (!result.ok) {
+      pushToast({ tone: "error", title: "ذخیره تنظیمات ناموفق", description: result.message });
+      return;
+    }
     setDrafts((current) => {
       const next = { ...current };
       groupDirty.forEach((setting) => delete next[setting.id]);
       return next;
     });
-    pushToast({ tone: "success", title: "تنظیمات ذخیره شد", description: "تغییرات در گزارش رویدادها ثبت شد." });
+    pushToast({ tone: "success", title: "تنظیمات ذخیره شد", description: "تغییرات از API نصب ثبت و در حسابرسی درج شد." });
   };
 
   const resetGroup = () => {
@@ -89,7 +118,7 @@ export function SettingsPage() {
     <>
       <PageHeader
         title="سیاست‌ها و تنظیمات سیستم"
-        description="۱۳ گروه تنظیمات با مقدار فعلی، وضعیت ذخیره‌نشده و هشدار برای موارد حساس."
+        description="گروه‌های تنظیمات این نصب با مقدار فعلی، وضعیت ذخیره‌نشده و هشدار برای موارد حساس."
         meta={
           <>
             <Badge tone={dirtySettings.length > 0 ? "warn" : "ok"} dot>
@@ -131,11 +160,12 @@ export function SettingsPage() {
               {currentMode === "managed" ? <Badge tone="accent">فعال</Badge> : null}
             </div>
             <p className="muted small">
-              پیام‌ها و فایل‌های جدید برای کلید عمومی مدیر نیز بسته‌بندی می‌شوند؛ مشاهده محتوای مدیریتی با ثبت دلیل امکان‌پذیر
-              است و همه مشاهده‌ها حسابرسی می‌شوند.
+              پیام‌ها و فایل‌های جدید برای کلید عمومی مدیر نیز بسته‌بندی می‌شوند. در API فعلی، خواندن محتوای
+              مدیریتی از این پنل وب پشتیبانی نمی‌شود؛ این کار به دستگاه مدیر با کلید فعال نیاز دارد و همه درخواست‌ها
+              با دلیل و حسابرسی انجام می‌شوند.
             </p>
             <ul className="plain-list small">
-              <li>امکان بازیابی و مشاهده مدیریتی با دلیل ثبت‌شده</li>
+              <li>امکان بازیابی مدیریتی فقط با دستگاه و کلید مدیر</li>
               <li>کلید خصوصی مدیر خارج از Worker و D1 نگهداری می‌شود</li>
               <li>مناسب نظارت خانوادگی آگاهانه</li>
             </ul>
@@ -162,7 +192,7 @@ export function SettingsPage() {
             rows={[
               { label: "حالت فعلی", value: modeLabel(currentMode) },
               { label: "آخرین تغییر", value: formatDateTime(state.encryption.updatedAt) },
-              { label: "نسخه کلید عمومی مدیر", value: `v${formatNumber(state.key.version)}` },
+              { label: "نسخه کلید عمومی مدیر", value: state.key.version > 0 ? `v${formatNumber(state.key.version)}` : "ثبت نشده" },
               { label: "وضعیت کلید", value: state.key.status === "ready" ? "آماده" : "در حال چرخش" },
               {
                 label: "پشتیبان کلید",
@@ -211,16 +241,16 @@ export function SettingsPage() {
       </Card>
 
       <div className="grid settings-layout">
-        <Card title="گروه‌های تنظیمات" subtitle="۱۳ گروه">
+        <Card title="گروه‌های تنظیمات" subtitle={`${formatNumber(groups.length)} گروه از API`}>
           <nav className="settings-nav" aria-label="گروه‌های تنظیمات">
-            {groupMeta.map((group) => {
+            {groups.map((group) => {
               const settings = state.settings.filter((setting) => setting.group === group.id);
               const dirtyCount = settings.filter(isDirty).length;
               return (
                 <button
                   key={group.id}
                   type="button"
-                  className={`settings-nav-item ${activeGroup === group.id ? "is-active" : ""}`.trim()}
+                  className={`settings-nav-item ${effectiveGroup === group.id ? "is-active" : ""}`.trim()}
                   onClick={() => setActiveGroup(group.id)}
                 >
                   <Icon name={group.icon} size={16} />
@@ -235,18 +265,24 @@ export function SettingsPage() {
         <Card
           title={
             <span className="row" style={{ gap: 8 }}>
-              <span>{groupMeta.find((group) => group.id === activeGroup)?.label}</span>
+              <span>{groups.find((group) => group.id === effectiveGroup)?.label ?? "تنظیمات"}</span>
               {groupDirty.length > 0 ? <Badge tone="warn">{formatNumber(groupDirty.length)} تغییر</Badge> : null}
             </span>
           }
-          subtitle={groupMeta.find((group) => group.id === activeGroup)?.description}
+          subtitle={groups.find((group) => group.id === effectiveGroup)?.description}
           actions={
             <div className="row" style={{ gap: 6 }}>
-              <Button size="sm" variant="ghost" disabled={groupDirty.length === 0} onClick={resetGroup}>
+              <Button size="sm" variant="ghost" disabled={groupDirty.length === 0 || saving} onClick={resetGroup}>
                 بازنشانی
               </Button>
-              <Button size="sm" variant="primary" icon="check" disabled={groupDirty.length === 0} onClick={saveGroup}>
-                ذخیره تغییرات
+              <Button
+                size="sm"
+                variant="primary"
+                icon="check"
+                disabled={groupDirty.length === 0 || saving}
+                onClick={() => void saveGroup()}
+              >
+                {saving ? "در حال ذخیره…" : "ذخیره تغییرات"}
               </Button>
             </div>
           }
@@ -259,6 +295,13 @@ export function SettingsPage() {
           ) : null}
 
           <div className="stack">
+            {currentGroupSettings.length === 0 ? (
+              <EmptyState
+                icon="sliders"
+                title="تنظیمی برای این گروه خوانده نشد"
+                description="ممکن است این بخش در بارگذاری API ناموفق بوده یا گروهی تنظیمات نداشته باشد."
+              />
+            ) : null}
             {currentGroupSettings.map((setting) => {
               const value = valueFor(setting);
               const dirty = isDirty(setting);
@@ -345,15 +388,20 @@ export function SettingsPage() {
         }
         onClose={() => setModeTarget(null)}
         onConfirm={(reason) => {
-          if (modeTarget) {
-            setEncryptionMode(modeTarget, reason);
-            pushToast({
-              tone: "warning",
-              title: "حالت رمزنگاری تغییر کرد",
-              description: "فقط پیام‌ها و فایل‌های جدید از سیاست جدید پیروی می‌کنند.",
-            });
-          }
+          const target = modeTarget;
           setModeTarget(null);
+          if (!target) return;
+          void setEncryptionMode(target, reason).then((result) => {
+            if (result.ok) {
+              pushToast({
+                tone: "warning",
+                title: "حالت رمزنگاری تغییر کرد",
+                description: "فقط پیام‌ها و فایل‌های جدید از سیاست جدید پیروی می‌کنند.",
+              });
+            } else {
+              pushToast({ tone: "error", title: "تغییر حالت رمزنگاری ناموفق", description: result.message });
+            }
+          });
         }}
       />
     </>

@@ -1,24 +1,42 @@
 # `apps/` — Administration dashboard
 
-**Status: `admin` panel implemented (frontend + mock data layer).**
+**Status: `admin` panel implemented and connected to the real Worker API (Phase 3).**
 
 ## `apps/admin` (`@kinova/admin`)
 
-React + TypeScript + Vite single-page admin panel with a Persian-RTL design system (light/dark), hash routing, and an in-memory mock service layer. Pages: dashboard, members, devices, conversations, files, storage providers, backup & restore, settings & policies, monitoring, activity logs, security & access, admin profile.
+React + TypeScript + Vite single-page admin panel with a Persian-RTL design system (light/dark) and hash routing. Pages: dashboard, members, devices, conversations, files, storage providers, backup & restore, settings & policies, monitoring, activity logs, security & access, admin profile.
 
 ```bash
 npm run dev   -w @kinova/admin   # local dev server (Vite)
 npm run build -w @kinova/admin   # typecheck + production build to apps/admin/dist
-npm run test  -w @kinova/admin   # unit tests (Vitest)
 ```
 
-Notes and current limitations:
+Unit and integration tests run from the repository root:
 
-- All data comes from `src/mock/data.ts`; mutations live in `src/state/store.tsx`. The store API mirrors a future REST service, so pages can later be pointed at the real backend without rewrites.
-- No network calls, no Cloudflare access, and no real user data. QR codes are illustrative shapes and are explicitly labelled as non-scannable.
-- Actions that require the backend today (password change, avatar upload, provider credential setup, key rotation) are disabled or acknowledge-only with an explanatory toast.
-- Persian RTL is the primary locale; the layout uses logical properties and the direction is ready for an English/LTR locale.
+```bash
+npx vitest run apps/admin
+```
+
+### How it connects
+
+- Runtime API discovery resolves the base URL, installation id, API version, and
+  capabilities before any protected request. Same-origin `/api/v1` is the default; a
+  separate origin is configured via `kinova-runtime-config.json` and the server's
+  `KINOVA_ALLOWED_ORIGINS`. See [admin runtime configuration](../docs/en/admin-runtime.md).
+- The access token is kept in memory; the refresh token is the HttpOnly
+  `kinova_refresh` cookie. No sensitive tokens are written to `localStorage`.
+- Every page reads and mutates through the typed API client in
+  `src/lib/api`. Unsupported backend capabilities are shown explicitly instead of
+  pretending success: message content is ciphertext and not readable from the panel,
+  MFA/password change/avatar upload are unsupported, backups have no scheduler and
+  restore is settings-only, and provider/trend/uptime data is limited to what the
+  API actually measures.
+- Mock data (`src/mock/data.ts`) is available only as an explicit development mode:
+  `VITE_KINOVA_ADMIN_MODE=mock` with a Vite dev server (`DEV`). It is never selected
+  in a production build and never used as a silent fallback.
+- `VITE_KINOVA_API_BASE_URL` is a dev-only override; production builds ignore it.
 
 **Security:** the dashboard talks only to the backend API. It must never receive privileged Cloudflare credentials, and the admin's private key must never be stored in the Worker or D1.
 
-See [docs/en/architecture-overview.md](../docs/en/architecture-overview.md).
+See [runtime configuration](../docs/en/admin-runtime.md) and
+[architecture overview](../docs/en/architecture-overview.md).

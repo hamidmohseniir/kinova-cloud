@@ -18,36 +18,85 @@ import { routeHref } from "../lib/router";
 import { useStore } from "../state/store";
 import type { Backup } from "../state/types";
 
-const restoreScopes = ["پیام‌ها", "فایل‌ها", "تنظیمات", "کلید مدیریتی", "اعضا و دستگاه‌ها"];
+const restoreScopes = ["settings"];
+const restoreScopeLabels: Record<string, string> = { settings: "تنظیمات سامانه" };
 
 export function BackupPage() {
   const { state, runBackup, verifyBackup, deleteBackup, recordRestore, pushToast } = useStore();
   const [restoreTarget, setRestoreTarget] = useState<Backup | null>(null);
-  const [restoreScope, setRestoreScope] = useState<string[]>(restoreScopes);
+  const [restoreScope, setRestoreScope] = useState<string[]>(["settings"]);
   const [restoreReason, setRestoreReason] = useState("");
   const [restoreTouched, setRestoreTouched] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Backup | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
 
   const setting = (id: string) => state.settings.find((entry) => entry.id === id);
-  const scheduleValue = String(setting("backup.schedule")?.value ?? "off");
-  const scheduleLabel =
-    scheduleValue === "daily" ? "روزانه" : scheduleValue === "weekly" ? "هفتگی" : "خاموش";
   const keepCopies = Number(setting("backup.keepCopies")?.value ?? 5);
-  const includeKeys = Boolean(setting("backup.includeKeys")?.value);
+  const includeKeyRecords = Boolean(setting("backup.includeKeyRecords")?.value);
   const defaultProvider = state.providers.find((entry) => entry.isDefault);
   const running = state.backups.some((entry) => entry.status === "running");
   const lastSuccess = state.backups.find((entry) => entry.status === "success");
+  const encryptedKeyBackups = state.key.backups;
 
   const providerName = (id: string) => state.providers.find((entry) => entry.id === id)?.name ?? "نامشخص";
 
   const reasonValid = restoreReason.trim().length >= 3;
   const canSubmitRestore = reasonValid && restoreScope.length > 0;
 
+  const executeBackup = async () => {
+    if (running || busy) return;
+    setBusy("run");
+    const result = await runBackup();
+    setBusy(null);
+    if (result.ok) {
+      pushToast({ tone: "success", title: "پشتیبان‌گیری اجرا شد", description: "نتیجه از API نصب خوانده شد." });
+    } else {
+      pushToast({ tone: "error", title: "اجرای پشتیبان ناموفق", description: result.message });
+    }
+  };
+
+  const executeVerify = async (id: string) => {
+    if (busy) return;
+    setBusy(`verify-${id}`);
+    const result = await verifyBackup(id);
+    setBusy(null);
+    if (result.ok) pushToast({ tone: "success", title: "صحت نسخه تأیید شد" });
+    else pushToast({ tone: "error", title: "بررسی صحت ناموفق", description: result.message });
+  };
+
+  const executeRestore = async () => {
+    setRestoreTouched(true);
+    if (!canSubmitRestore || !restoreTarget || busy) return;
+    setBusy(`restore-${restoreTarget.id}`);
+    const result = await recordRestore(restoreTarget.id, restoreReason);
+    setBusy(null);
+    if (result.ok) {
+      setRestoreTarget(null);
+      pushToast({
+        tone: "warning",
+        title: "بازیابی تنظیمات انجام شد",
+        description: "فقط دامنه تنظیمات بازیابی شد؛ برای سایر دامنه‌ها API فعلی پشتیبانی نمی‌کند.",
+      });
+    } else {
+      pushToast({ tone: "error", title: "بازیابی ناموفق", description: result.message });
+    }
+  };
+
+  const executeDelete = async () => {
+    if (!deleteTarget || busy) return;
+    setBusy(`delete-${deleteTarget.id}`);
+    const result = await deleteBackup(deleteTarget.id);
+    setBusy(null);
+    setDeleteTarget(null);
+    if (result.ok) pushToast({ tone: "warning", title: "نسخه پشتیبان حذف شد" });
+    else pushToast({ tone: "error", title: "حذف ناموفق", description: result.message });
+  };
+
   return (
     <>
       <PageHeader
         title="پشتیبان‌گیری و بازیابی"
-        description="اجرای پشتیبان کامل یا زمان‌بندی‌شده، بررسی صحت، بازیابی انتخابی و برنامه بازیابی کلید."
+        description="اجرای پشتیبان، بررسی صحت و بازیابی دامنه تنظیمات از API نصب."
         meta={
           <>
             <Badge tone={running ? "warn" : "ok"} dot>
@@ -60,18 +109,15 @@ export function BackupPage() {
           <>
             <a className="btn btn-ghost btn-md" href={routeHref("/settings")}>
               <Icon name="sliders" size={16} />
-              <span>تنظیمات زمان‌بندی</span>
+              <span>تنظیمات پشتیبان</span>
             </a>
             <Button
               variant="primary"
               icon="backup"
-              disabled={running}
-              onClick={() => {
-                runBackup();
-                pushToast({ tone: "info", title: "پشتیبان‌گیری آغاز شد", description: "در نسخه واقعی پیشرفت از منبع مقصد خوانده می‌شود." });
-              }}
+              disabled={running || busy === "run"}
+              onClick={() => void executeBackup()}
             >
-              اجرای پشتیبان دستی
+              {busy === "run" ? "در حال اجرا…" : "اجرای پشتیبان دستی"}
             </Button>
           </>
         }
@@ -81,11 +127,11 @@ export function BackupPage() {
         <Card title="سیاست فعلی" subtitle="بر اساس تنظیمات سیستم">
           <KeyValue
             rows={[
-              { label: "زمان‌بندی", value: scheduleLabel },
+              { label: "زمان‌بندی خودکار", value: <Badge tone="warn">در API فعلی پشتیبانی نمی‌شود</Badge> },
               { label: "نسخه‌های نگهداری‌شده", value: `${formatNumber(keepCopies)} نسخه` },
               {
-                label: "کلید مدیریتی در پشتیبان",
-                value: includeKeys ? <Badge tone="warn">شامل می‌شود</Badge> : <Badge tone="bad">شامل نمی‌شود</Badge>,
+                label: "رکورد کلیدهای مدیریتی در پشتیبان",
+                value: includeKeyRecords ? <Badge tone="warn">شامل می‌شود</Badge> : <Badge tone="ok">شامل نمی‌شود</Badge>,
               },
               { label: "مقصد پیش‌فرض", value: defaultProvider?.name ?? "تعیین نشده" },
               {
@@ -95,26 +141,27 @@ export function BackupPage() {
             ]}
           />
           <SectionHint>
-            سیاست حذف نسخه‌های قدیمی بر اساس تعداد نسخه‌های نگهداری‌شده اعمال می‌شود. حذف نسخه‌ها در نسخه واقعی پس از
-            تأیید صریح انجام خواهد شد.
+            زمان‌بند خودکار در این نسخه API وجود ندارد و پشتیبان فقط به‌صورت دستی اجرا می‌شود. سیاست نگهداری
+            نسخه‌ها از تنظیمات خوانده می‌شود.
           </SectionHint>
         </Card>
 
-        <Card title="برنامه بازیابی کلید" subtitle="پیش‌نیاز بازیابی داده‌های رمزنگاری‌شده">
+        <Card title="بازیابی و کلیدها" subtitle="پیش‌نیاز بازیابی داده‌های رمزنگاری‌شده">
           <div className="stack" style={{ gap: 10 }}>
             <KeyValue
               rows={[
-                { label: "نسخه کلید عمومی مدیر", value: `v${formatNumber(state.key.version)}` },
-                { label: "وضعیت کلید", value: state.key.status === "ready" ? "آماده" : "در حال چرخش" },
-                { label: "نسخه‌های پشتیبان کلید", value: `${formatNumber(state.key.backups)} نسخه` },
-                { label: "آخرین بررسی کلید", value: formatDateTime(state.key.lastVerified) },
+                { label: "نسخه کلید عمومی مدیر", value: state.key.version > 0 ? `v${formatNumber(state.key.version)}` : "ثبت نشده" },
+                { label: "وضعیت کلید", value: state.key.status === "ready" ? "ثبت‌شده" : "در حال چرخش" },
+                { label: "نسخه‌های پشتیبان کلید (خارج از سرور)", value: `${formatNumber(encryptedKeyBackups)} نسخه` },
+                { label: "دامنه بازیابی این نسخه", value: "تنظیمات سامانه" },
               ]}
             />
             <div className="callout callout-info">
               <Icon name="key" size={16} />
               <div className="small">
-                کلید خصوصی مدیر هرگز در Worker یا D1 ذخیره نمی‌شود. بازیابی فقط زمانی ممکن است که نسخه پشتیبان شامل
-                کلید باشد و کلید خصوصی از محل امن مدیر در دسترس باشد. پیش از بازیابی، وضعیت کلید را بررسی کنید.
+                کلید خصوصی مدیر هرگز در Worker یا D1 ذخیره نمی‌شود. در API فعلی بازیابی فقط برای دامنه تنظیمات
+                پشتیبانی می‌شود؛ بازیابی پیام‌ها، فایل‌ها و دستگاه‌ها در دسترس نیست و به کلید خصوصی مدیر و ابزار
+                کلاینت نیاز دارد.
               </div>
             </div>
           </div>
@@ -172,21 +219,19 @@ export function BackupPage() {
                               size="sm"
                               variant="ghost"
                               icon="checkCircle"
-                              disabled={backup.checksumOk === true}
-                              onClick={() => {
-                                verifyBackup(backup.id);
-                                pushToast({ tone: "success", title: "صحت نسخه تأیید شد" });
-                              }}
+                              disabled={backup.checksumOk === true || busy === `verify-${backup.id}`}
+                              onClick={() => void executeVerify(backup.id)}
                             >
-                              بررسی صحت
+                              {busy === `verify-${backup.id}` ? "در حال بررسی…" : "بررسی صحت"}
                             </Button>
                             <Button
                               size="sm"
                               variant="secondary"
                               icon="refresh"
+                              disabled={busy !== null}
                               onClick={() => {
                                 setRestoreTarget(backup);
-                                setRestoreScope(backup.scope.filter((scope) => restoreScopes.includes(scope)));
+                                setRestoreScope(["settings"]);
                                 setRestoreReason("");
                                 setRestoreTouched(false);
                               }}
@@ -220,20 +265,10 @@ export function BackupPage() {
             </Button>
             <Button
               variant="danger"
-              disabled={!canSubmitRestore}
-              onClick={() => {
-                setRestoreTouched(true);
-                if (!canSubmitRestore || !restoreTarget) return;
-                recordRestore(restoreTarget.id);
-                setRestoreTarget(null);
-                pushToast({
-                  tone: "warning",
-                  title: "درخواست بازیابی ثبت شد",
-                  description: "در نسخه واقعی ابتدا کلیدها و سپس دامنه‌های انتخابی بازیابی می‌شوند.",
-                });
-              }}
+              disabled={!canSubmitRestore || busy !== null}
+              onClick={() => void executeRestore()}
             >
-              ثبت درخواست بازیابی
+              {busy ? "در حال بازیابی…" : "تأیید و بازیابی تنظیمات"}
             </Button>
           </>
         }
@@ -241,34 +276,22 @@ export function BackupPage() {
         <div className="callout callout-warn" style={{ marginBottom: 12 }}>
           <Icon name="alertTriangle" size={18} />
           <div>
-            بازیابی ممکن است داده‌های فعلی را بازنویسی کند. برای داده‌های رمزنگاری‌شده، ابتدا دسترسی به کلید خصوصی مدیر
-            بررسی شود؛ در غیر این صورت محتوای E2EE بازیابی نمی‌شود.
+            بازیابی فقط دامنه «تنظیمات سامانه» را بازنویسی می‌کند. بازیابی پیام‌ها، فایل‌ها یا دستگاه‌ها در API فعلی
+            پشتیبانی نمی‌شود. عملیات نیازمند تأیید مجدد گذرواژه و ثبت دلیل در حسابرسی است.
           </div>
         </div>
         <fieldset className="field">
           <legend className="field-label">دامنه بازیابی</legend>
           <div className="choice-grid">
-            {restoreScopes.map((scope) => {
-              const checked = restoreScope.includes(scope);
-              return (
-                <label key={scope} className={`choice ${checked ? "selected" : ""}`.trim()}>
-                  <input
-                    type="checkbox"
-                    checked={checked}
-                    onChange={(event) =>
-                      setRestoreScope((current) =>
-                        event.target.checked ? [...current, scope] : current.filter((entry) => entry !== scope),
-                      )
-                    }
-                  />
-                  <span className="small">
-                    <span>{scope}</span>
-                  </span>
-                </label>
-              );
-            })}
+            {restoreScopes.map((scope) => (
+              <label key={scope} className="choice selected">
+                <input type="checkbox" checked readOnly />
+                <span className="small">
+                  <span>{restoreScopeLabels[scope] ?? scope}</span>
+                </span>
+              </label>
+            ))}
           </div>
-          {restoreScope.length === 0 ? <p className="field-error">حداقل یک دامنه انتخاب کنید.</p> : null}
         </fieldset>
         <Field
           label="دلیل بازیابی"
@@ -295,13 +318,7 @@ export function BackupPage() {
         confirmLabel="حذف نسخه"
         warnings={["این نسخه دیگر برای بازیابی در دسترس نخواهد بود.", "حذف در گزارش رویدادها ثبت می‌شود."]}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (deleteTarget) {
-            deleteBackup(deleteTarget.id);
-            pushToast({ tone: "warning", title: "نسخه پشتیبان حذف شد" });
-          }
-          setDeleteTarget(null);
-        }}
+        onConfirm={() => void executeDelete()}
       />
     </>
   );

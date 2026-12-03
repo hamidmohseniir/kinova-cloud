@@ -26,6 +26,8 @@ export interface CoreApiEnv {
   KINOVA_BACKUP_KEY?: string;
   /** Comma-separated list of browser origins allowed by CORS. */
   KINOVA_ALLOWED_ORIGINS?: string;
+  /** Canonical public API origin for separate-origin clients. Optional. */
+  KINOVA_PUBLIC_API_URL?: string;
   KINOVA_ACCESS_TTL_SECONDS?: string;
   KINOVA_REFRESH_TTL_SECONDS?: string;
   KINOVA_REAUTH_TTL_SECONDS?: string;

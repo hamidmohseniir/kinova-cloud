@@ -216,6 +216,7 @@ export function MemberDetailPage({ id }: { id: string }) {
   const member = state.members.find((entry) => entry.id === id);
   const [action, setAction] = useState<"suspend" | "activate" | null>(null);
   const [deviceToRevoke, setDeviceToRevoke] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
 
   if (!member) {
     return (
@@ -424,21 +425,25 @@ export function MemberDetailPage({ id }: { id: string }) {
             )}
           </Card>
 
-          <Card title="وضعیت دسترسی" subtitle="سطح دسترسی فعلی عضو">
+          <Card title="وضعیت دسترسی" subtitle="بر اساس رکورد عضویت در Backend">
             <KeyValue
               rows={[
-                { label: "ارسال پیام", value: member.status === "suspended" ? "مسدود" : "مجاز" },
                 {
-                  label: "ارسال فایل",
-                  value: member.role === "restricted" ? "نیازمند تأیید مدیر" : "مجاز",
+                  label: "ورود به سامانه",
+                  value: member.status === "suspended" ? "مسدود" : member.status === "invited" ? "در انتظار پذیرش دعوت" : "مجاز",
                 },
-                { label: "مشاهده گروه‌ها", value: "مجاز" },
+                { label: "نقش خانوادگی", value: roleLabels[member.role] },
+                { label: "دستگاه‌های فعال", value: formatNumber(activeDevices.length) },
                 {
-                  label: "دستگاه‌های مورد اعتماد",
-                  value: `${formatNumber(activeDevices.filter((device) => device.trusted).length)} از ${formatNumber(activeDevices.length)}`,
+                  label: "آخرین فعالیت ثبت‌شده",
+                  value: member.online ? "همین حالا" : timeAgo(member.lastActive),
                 },
               ]}
             />
+            <SectionHint>
+              مجوزهای دقیق هر نقش و کنترل ارسال فایل در API فعلی به‌صورت فهرست جداگانه گزارش نمی‌شوند؛ سرور همچنان
+              مرجع نهایی دسترسی است.
+            </SectionHint>
           </Card>
         </div>
       </div>
@@ -456,14 +461,23 @@ export function MemberDetailPage({ id }: { id: string }) {
         warnings={action === "suspend" ? ["ورود عضو تا فعال‌سازی مجدد مسدود می‌شود.", "لغو دستگاه‌ها جداگانه انجام می‌شود."] : []}
         onClose={() => setAction(null)}
         onConfirm={() => {
-          if (!action) return;
-          setMemberStatus(member.id, action === "suspend" ? "suspended" : "active");
-          pushToast({
-            tone: action === "suspend" ? "warning" : "success",
-            title: action === "suspend" ? "عضویت غیرفعال شد" : "عضویت فعال شد",
-            description: member.name,
+          if (!action || busy) return;
+          const next = action;
+          const target = member;
+          setBusy(true);
+          void setMemberStatus(target.id, next === "suspend" ? "suspended" : "active").then((result) => {
+            setBusy(false);
+            if (!result.ok) {
+              pushToast({ tone: "error", title: "تغییر وضعیت عضویت ناموفق", description: result.message });
+              return;
+            }
+            pushToast({
+              tone: next === "suspend" ? "warning" : "success",
+              title: next === "suspend" ? "عضویت غیرفعال شد" : "عضویت فعال شد",
+              description: target.name,
+            });
+            setAction(null);
           });
-          setAction(null);
         }}
       />
 
@@ -475,13 +489,24 @@ export function MemberDetailPage({ id }: { id: string }) {
         warnings={[
           "پیام‌ها و فایل‌های ذخیره‌شده حذف نمی‌شوند.",
           "دستگاه در فهرست با وضعیت «لغو دسترسی» باقی می‌ماند.",
+          "این عملیات با دلیل در گزارش حسابرسی ثبت می‌شود.",
         ]}
+        requireReason
+        reasonLabel="دلیل لغو دسترسی"
         onClose={() => setDeviceToRevoke(null)}
-        onConfirm={() => {
-          if (!deviceToRevoke) return;
-          revokeDevice(deviceToRevoke);
-          pushToast({ tone: "warning", title: "دسترسی دستگاه لغو شد", description: "نشست‌های دستگاه باطل شدند." });
-          setDeviceToRevoke(null);
+        onConfirm={(reason) => {
+          if (!deviceToRevoke || busy) return;
+          const target = deviceToRevoke;
+          setBusy(true);
+          void revokeDevice(target, reason).then((result) => {
+            setBusy(false);
+            if (!result.ok) {
+              pushToast({ tone: "error", title: "لغو دسترسی ناموفق", description: result.message });
+              return;
+            }
+            pushToast({ tone: "warning", title: "دسترسی دستگاه لغو شد", description: `دلیل ثبت‌شده: ${reason}` });
+            setDeviceToRevoke(null);
+          });
         }}
       />
     </>

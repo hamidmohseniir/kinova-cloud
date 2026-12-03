@@ -47,7 +47,7 @@ export function MonitoringPage() {
             <Badge tone={down > 0 ? "bad" : degraded > 0 ? "warn" : "ok"} dot>
               {down > 0 ? `${formatNumber(down)} سرویس قطع` : degraded > 0 ? `${formatNumber(degraded)} سرویس ناقص` : "همه سرویس‌ها سالم"}
             </Badge>
-            <Badge tone="muted">بررسی هر {formatNumber(Number(state.settings.find((setting) => setting.id === "monitoring.healthIntervalMinutes")?.value ?? 5))} دقیقه</Badge>
+            <Badge tone="muted">بررسی هر {formatNumber(Number(state.settings.find((setting) => setting.id === "monitoring.probeIntervalMinutes")?.value ?? 5))} دقیقه</Badge>
           </>
         }
       />
@@ -89,15 +89,31 @@ export function MonitoringPage() {
       ) : null}
 
       <div className="grid cols-2">
-        <Card title="روند مصرف فضای ذخیره‌سازی" subtitle="۸ بازه اخیر">
-          <AreaChart
-            data={state.storageTrend}
-            ariaLabel="نمودار روند مصرف فضای ذخیره‌سازی"
-            formatValue={(value) => formatBytes(value)}
-          />
+        <Card title="روند مصرف فضای ذخیره‌سازی" subtitle="تاریخچه اندازه‌گیری‌شده">
+          {state.storageTrend.length > 0 ? (
+            <AreaChart
+              data={state.storageTrend}
+              ariaLabel="نمودار روند مصرف فضای ذخیره‌سازی"
+              formatValue={(value) => formatBytes(value)}
+            />
+          ) : (
+            <EmptyState
+              icon="activity"
+              title="تاریخچه‌ای ثبت نشده است"
+              description="API فعلی فقط وضعیت لحظه‌ای را گزارش می‌کند و سری زمانی مصرف را نگه نمی‌دارد."
+            />
+          )}
         </Card>
-        <Card title="روند پیام‌ها" subtitle="۱۴ روز اخیر">
-          <BarChart data={state.messageTrend} ariaLabel="نمودار تعداد پیام‌ها" />
+        <Card title="روند پیام‌ها" subtitle="تاریخچه اندازه‌گیری‌شده">
+          {state.messageTrend.length > 0 ? (
+            <BarChart data={state.messageTrend} ariaLabel="نمودار تعداد پیام‌ها" />
+          ) : (
+            <EmptyState
+              icon="chat"
+              title="تاریخچه‌ای ثبت نشده است"
+              description="API فعلی سری زمانی روزانه پیام‌ها را ارائه نمی‌کند؛ فقط شمار کل و ۲۴ ساعت اخیر در دسترس است."
+            />
+          )}
         </Card>
       </div>
 
@@ -128,7 +144,7 @@ export function MonitoringPage() {
                         </Badge>
                       </td>
                       <td className="cell-muted">{service.latencyMs !== null ? `${formatNumber(service.latencyMs)}ms` : "—"}</td>
-                      <td className="cell-muted">{formatPercent(service.uptimePercent)}</td>
+                      <td className="cell-muted">{service.uptimePercent !== null ? formatPercent(service.uptimePercent) : "اندازه‌گیری نشده"}</td>
                       <td className="cell-muted">{timeAgo(service.lastCheck)}</td>
                     </tr>
                   ))}
@@ -137,9 +153,13 @@ export function MonitoringPage() {
             </div>
           </Card>
 
-          <Card title="تاریخچه حادثه‌ها" subtitle="خرابی‌ها و مدت بازیابی">
+          <Card title="تاریخچه حادثه‌ها" subtitle="ثبت‌شده توسط نظارت">
             {state.incidents.length === 0 ? (
-              <EmptyState icon="activity" title="حادثه‌ای ثبت نشده است" />
+              <EmptyState
+                icon="activity"
+                title="تاریخچه حادثه در دسترس نیست"
+                description="API فعلی تاریخچه حادثه و مدت بازیابی را نگه نمی‌دارد؛ فقط وضعیت فعلی سرویس‌ها گزارش می‌شود."
+              />
             ) : (
               <ul className="timeline">
                 {state.incidents.map((incident) => (
@@ -213,7 +233,7 @@ export function MonitoringPage() {
                     },
                     {
                       label: "آستانه هشدار",
-                      value: `${formatNumber(Number(state.settings.find((setting) => setting.id === "storage.quotaWarningPercent")?.value ?? 85))}٪`,
+                      value: `${formatNumber(Number(state.settings.find((setting) => setting.id === "quota.warnPercent")?.value ?? 85))}٪`,
                     },
                   ]}
                 />

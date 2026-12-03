@@ -4,11 +4,12 @@ import {
   Badge,
   Button,
   Card,
+  EmptyState,
   KeyValue,
   PageHeader,
   SectionHint,
 } from "../components/primitives";
-import { copy } from "../i18n/fa";
+import { copy, roleLabels } from "../i18n/fa";
 import { formatDateTime, formatNumber, timeAgo } from "../lib/format";
 import { routeHref } from "../lib/router";
 import { useStore } from "../state/store";
@@ -17,6 +18,7 @@ import type { Theme } from "../state/types";
 export function ProfilePage({ theme, onThemeChange }: { theme: Theme; onThemeChange: (theme: Theme) => void }) {
   const { state, pushToast } = useStore();
   const failedLogins = state.loginHistory.filter((record) => record.result === "failed").length;
+  const adminMember = state.members.find((member) => member.id === state.admin.memberId);
 
   return (
     <>
@@ -39,10 +41,10 @@ export function ProfilePage({ theme, onThemeChange }: { theme: Theme; onThemeCha
             <h2>{state.admin.name}</h2>
             <p className="muted">{state.admin.role}</p>
             <div className="row" style={{ gap: 6 }}>
-              <Badge tone={state.admin.mfaEnabled ? "ok" : "bad"} dot>
-                {state.admin.mfaEnabled ? "MFA فعال" : "MFA غیرفعال"}
+              <Badge tone="muted" dot>
+                MFA در API فعلی پشتیبانی نمی‌شود
               </Badge>
-              <Badge tone="info">نقش خانوادگی: عضو عادی</Badge>
+              <Badge tone="info">نقش خانوادگی: {adminMember ? roleLabels[adminMember.role] : "نامشخص"}</Badge>
             </div>
           </div>
           <div className="profile-header-actions">
@@ -51,9 +53,9 @@ export function ProfilePage({ theme, onThemeChange }: { theme: Theme; onThemeCha
               icon="image"
               onClick={() =>
                 pushToast({
-                  tone: "info",
-                  title: "تغییر تصویر پروفایل",
-                  description: "بارگذاری تصویر به سرویس پروفایل Backend نیاز دارد و در این نمونه غیرفعال است.",
+                  tone: "error",
+                  title: "تغییر تصویر پروفایل پشتیبانی نمی‌شود",
+                  description: "API فعلی سرویس تصویر پروفایل ندارد.",
                 })
               }
             >
@@ -71,24 +73,24 @@ export function ProfilePage({ theme, onThemeChange }: { theme: Theme; onThemeCha
                 { label: "نام نمایشی", value: state.admin.name },
                 { label: "ایمیل", value: <span className="ltr-text">{state.admin.email}</span> },
                 { label: "نقش مدیریتی", value: state.admin.role },
-                { label: "عضو خانواده", value: "بله — با نقش خانوادگی عادی" },
-                { label: "تاریخ عضویت", value: formatDateTime(state.admin.createdAt) },
-                { label: "آخرین ورود", value: formatDateTime(state.admin.lastLogin) },
+                { label: "عضو خانواده", value: adminMember ? `بله — ${roleLabels[adminMember.role]}` : "رکورد عضو یافت نشد" },
+                { label: "تاریخ عضویت", value: state.admin.createdAt ? formatDateTime(state.admin.createdAt) : "—" },
+                { label: "آخرین ورود", value: state.admin.lastLogin ? formatDateTime(state.admin.lastLogin) : "—" },
               ]}
             />
             <SectionHint>
-              هویت مدیریتی جدا از نقش خانوادگی است: مدیر می‌تواند عضو عادی خانواده باشد، اما اختیارات مدیریتی جداگانه
-              حسابرسی می‌شود. ویرایش اطلاعات هویتی در نسخه واقعی از سرویس حساب انجام می‌شود.
+              هویت مدیریتی جدا از نقش خانوادگی است و اختیارات مدیریتی جداگانه حسابرسی می‌شود. ویرایش اطلاعات هویتی و
+              تصویر پروفایل در API فعلی پشتیبانی نمی‌شود.
             </SectionHint>
           </Card>
 
           <Card title="امنیت حساب" subtitle="خلاصه وضعیت">
             <KeyValue
               rows={[
-                { label: "احراز هویت دومرحله‌ای", value: state.admin.mfaEnabled ? "فعال" : "غیرفعال" },
-                { label: "ورودهای ناموفق اخیر", value: formatNumber(failedLogins) },
+                { label: "احراز هویت دومرحله‌ای", value: "در API فعلی پشتیبانی نمی‌شود" },
+                { label: "ورودهای ناموفق اخیر", value: state.loginHistory.length === 0 ? "گزارشی دریافت نشد" : formatNumber(failedLogins) },
                 { label: "نشست‌های فعال", value: formatNumber(state.sessions.length) },
-                { label: "نسخه کلید مدیریتی", value: `v${formatNumber(state.key.version)}` },
+                { label: "نسخه کلید مدیریتی", value: state.key.version > 0 ? `v${formatNumber(state.key.version)}` : "ثبت نشده" },
               ]}
             />
             <div className="row" style={{ gap: 8, marginTop: 10 }}>
@@ -104,6 +106,9 @@ export function ProfilePage({ theme, onThemeChange }: { theme: Theme; onThemeCha
           </Card>
 
           <Card title="نشست‌های اخیر">
+            {state.sessions.length === 0 ? (
+              <EmptyState icon="monitor" title="نشست فعالی گزارش نشده" description="API فعلی نشست فعالی برنگرداند." />
+            ) : (
             <ul className="activity-list">
               {state.sessions.slice(0, 4).map((session) => (
                 <li key={session.id}>
@@ -120,6 +125,7 @@ export function ProfilePage({ theme, onThemeChange }: { theme: Theme; onThemeCha
                 </li>
               ))}
             </ul>
+            )}
           </Card>
         </div>
 

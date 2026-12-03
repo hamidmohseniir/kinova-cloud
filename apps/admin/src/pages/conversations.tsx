@@ -3,9 +3,7 @@ import { Icon } from "../components/Icon";
 import {
   Avatar,
   Badge,
-  Button,
   Card,
-  ConfirmDialog,
   EmptyState,
   KeyValue,
   PageHeader,
@@ -75,7 +73,7 @@ export function ConversationsPage() {
     <>
       <PageHeader
         title="مکالمات و پیام‌ها"
-        description="رصد مکالمات خانواده، بررسی وضعیت رمزنگاری و دسترسی مدیریتی کنترل‌شده به محتوا."
+        description="رصد فراداده مکالمات خانواده و وضعیت رمزنگاری. محتوای پیام‌ها و دسترسی مدیریتی از پنل وب در دسترس نیست."
         meta={
           <>
             <Badge tone="info">{formatNumber(state.conversations.length)} مکالمه</Badge>
@@ -184,10 +182,8 @@ export function ConversationsPage() {
 }
 
 export function ConversationDetailPage({ id }: { id: string }) {
-  const { state, recordAdminAccess, pushToast } = useStore();
+  const { state } = useStore();
   const conversation = state.conversations.find((entry) => entry.id === id);
-  const [accessOpen, setAccessOpen] = useState(false);
-  const [granted, setGranted] = useState<{ reason: string; at: string } | null>(null);
   const [search, setSearch] = useState("");
   const [sender, setSender] = useState("all");
   const [kind, setKind] = useState("all");
@@ -217,14 +213,13 @@ export function ConversationDetailPage({ id }: { id: string }) {
     .sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime());
   const filteredMessages = messages.filter((message) => {
     const term = search.trim();
-    if (term && !isE2ee && !message.text.includes(term) && !(message.attachmentName ?? "").includes(term)) return false;
+    if (term && !(message.attachmentName ?? "").includes(term)) return false;
     if (sender !== "all" && message.senderId !== sender) return false;
     if (kind !== "all" && message.kind !== kind) return false;
     return true;
   });
   const attachments = state.files.filter((file) => file.conversationId === conversation.id);
   const accessHistory = state.adminAccess.filter((entry) => entry.conversationId === conversation.id);
-  const canRead = !isE2ee && granted !== null;
 
   return (
     <>
@@ -244,7 +239,7 @@ export function ConversationDetailPage({ id }: { id: string }) {
             </span>
           </span>
         }
-        description="مشاهده متادیتای مکالمه و دسترسی مدیریتی تحت کنترل و ثبت‌شده."
+        description="فراداده مکالمه، وضعیت رمزنگاری و پیوست‌ها. محتوای پیام از پنل وب در دسترس نیست."
         actions={
           <a className="btn btn-ghost btn-md" href={routeHref("/conversations")}>
             بازگشت
@@ -256,29 +251,19 @@ export function ConversationDetailPage({ id }: { id: string }) {
         <div className="stack">
           <Card
             title="پیام‌ها"
-            subtitle={`${formatNumber(messages.length)} پیام · ${formatNumber(conversation.attachments)} پیوست`}
+            subtitle={`${formatNumber(conversation.messageCount)} پیام · ${formatNumber(conversation.attachments)} پیوست`}
             actions={
-              <div className="toolbar">
-                {!isE2ee ? (
-                  granted ? (
-                    <Badge tone="ok" dot>
-                      دسترسی موقت فعال
-                    </Badge>
-                  ) : (
-                    <Button size="sm" variant="primary" icon="eye" onClick={() => setAccessOpen(true)}>
-                      مشاهده محتوای مدیریتی
-                    </Button>
-                  )
-                ) : null}
-              </div>
+              <Badge tone="muted">
+                <Icon name="lock" size={12} /> محتوا در پنل وب در دسترس نیست
+              </Badge>
             }
           >
             <div className="toolbar" style={{ marginBottom: 12 }}>
               <SearchInput
                 value={search}
                 onChange={setSearch}
-                placeholder={isE2ee ? "جستجو در این مکالمه (محتوا رمزنگاری‌شده است)" : "جستجو در پیام‌ها…"}
-                ariaLabel="جستجوی پیام"
+                placeholder="جستجوی نام پیوست…"
+                ariaLabel="جستجوی نام پیوست"
               />
               <Select
                 value={sender}
@@ -313,30 +298,31 @@ export function ConversationDetailPage({ id }: { id: string }) {
                   نظارت قابل مشاهده است.
                 </p>
               </div>
-            ) : !granted ? (
+            ) : (
               <div className="callout callout-warn" style={{ marginBottom: 14 }}>
                 <Icon name="alertTriangle" size={18} />
                 <div>
-                  محتوای این مکالمه مدیریت‌شده است، اما مشاهده آن به‌عنوان عملیات حساس نیازمند ثبت دلیل است. پس از تأیید،
-                  مشاهده در گزارش حسابرسی ثبت می‌شود.
-                </div>
-              </div>
-            ) : (
-              <div className="callout callout-info" style={{ marginBottom: 14 }}>
-                <Icon name="info" size={18} />
-                <div>
-                  این مشاهده در گزارش حسابرسی ثبت شد. دلیل: {granted.reason} · زمان: {formatDateTime(granted.at)}
+                  محتوای پیام‌های این مکالمه در پنل وب نمایش داده نمی‌شود. دسترسی مدیریتی به محتوا به دستگاه مدیریتی فعال و
+                  پاکت‌های کلید مدیر نیاز دارد که در مرورگر وجود ندارد؛ API فعلی این مسیر را پشتیبانی نمی‌کند. فقط فراداده
+                  و فهرست پیوست‌ها در دسترس است.
                 </div>
               </div>
             )}
 
             {filteredMessages.length === 0 ? (
-              <EmptyState icon="chat" title="پیامی با این فیلتر نیست" />
+              <EmptyState
+                icon="chat"
+                title={messages.length === 0 ? "پیامی از API دریافت نشد" : "پیامی با این فیلتر نیست"}
+                description={
+                  messages.length === 0
+                    ? "API فعلی فهرست پیام‌های مکالمه را فقط به‌صورت فراداده در اختیار پنل مدیریت قرار نمی‌دهد؛ شمار پیام‌ها از خود مکالمه خوانده می‌شود."
+                    : undefined
+                }
+              />
             ) : (
               <div className="message-list">
                 {filteredMessages.map((message: Message) => {
                   const member = state.members.find((entry) => entry.id === message.senderId);
-                  const hidden = isE2ee || (!canRead && message.encryption === "managed");
                   return (
                     <div className="message-row" key={message.id}>
                       <Avatar name={member?.name ?? "عضو"} hue={member?.hue ?? 160} size={32} />
@@ -349,25 +335,19 @@ export function ConversationDetailPage({ id }: { id: string }) {
                           </Badge>
                         </div>
                         <div className="message-bubble">
-                          {hidden ? (
-                            <span className="muted">
-                              <Icon name="lock" size={14} /> محتوا رمزنگاری‌شده است و در دسترس مدیر نیست.
+                          <span className="muted">
+                            <Icon name="lock" size={14} /> متن پیام در پنل مدیریت نمایش داده نمی‌شود.
+                          </span>
+                          {message.attachmentName ? (
+                            <span className="message-attachment">
+                              <Icon
+                                name={message.kind === "image" ? "image" : message.kind === "voice" ? "play" : "files"}
+                                size={14}
+                              />
+                              {message.attachmentName}
+                              <span className="badge badge-muted">{kindLabels[message.kind]}</span>
                             </span>
-                          ) : (
-                            <>
-                              {message.text}
-                              {message.attachmentName ? (
-                                <span className="message-attachment">
-                                  <Icon
-                                    name={message.kind === "image" ? "image" : message.kind === "voice" ? "play" : "files"}
-                                    size={14}
-                                  />
-                                  {message.attachmentName}
-                                  <span className="badge badge-muted">{kindLabels[message.kind]}</span>
-                                </span>
-                              ) : null}
-                            </>
-                          )}
+                          ) : null}
                         </div>
                       </div>
                     </div>
@@ -455,7 +435,11 @@ export function ConversationDetailPage({ id }: { id: string }) {
 
           <Card title="سابقه دسترسی مدیریتی" subtitle="ثبت دلیل و زمان مشاهده">
             {accessHistory.length === 0 ? (
-              <EmptyState icon="shield" title="دسترسی ثبت نشده" description="هنوز محتوای این مکالمه توسط مدیر مشاهده نشده است." />
+              <EmptyState
+                icon="shield"
+                title="دسترسی مدیریتی ثبت نشده"
+                description="مشاهده محتوای مدیریتی از پنل وب در API فعلی پشتیبانی نمی‌شود؛ رخدادی برای این مکالمه ثبت نشده است."
+              />
             ) : (
               <ul className="timeline">
                 {accessHistory.map((entry) => (
@@ -472,9 +456,9 @@ export function ConversationDetailPage({ id }: { id: string }) {
             <KeyValue
               rows={[
                 { label: "وضعیت", value: isE2ee ? "رمزنگاری سرتاسری" : "مدیریت‌شده" },
-                { label: "دسترسی مدیر", value: isE2ee ? "غیرممکن" : "با ثبت دلیل" },
+                { label: "دسترسی مدیر از پنل وب", value: isE2ee ? "غیرممکن" : "پشتیبانی نمی‌شود (نیازمند دستگاه مدیریتی)" },
                 { label: "پیام‌های قدیمی", value: "سیاست زمان ایجاد حفظ می‌شود" },
-                { label: "نسخه کلید عمومی مدیر", value: `v${formatNumber(state.key.version)}` },
+                { label: "نسخه کلید عمومی مدیر", value: state.key.version > 0 ? `v${formatNumber(state.key.version)}` : "ثبت نشده" },
               ]}
             />
             <p className="note-box" style={{ marginTop: 10 }}>
@@ -484,28 +468,6 @@ export function ConversationDetailPage({ id }: { id: string }) {
           </Card>
         </div>
       </div>
-
-      <ConfirmDialog
-        open={accessOpen}
-        title="مشاهده مدیریتی محتوا"
-        description={`محتوای مکالمه «${conversation.title}» نمایش داده می‌شود. این عملیات حساس است و با دلیل شما در گزارش حسابرسی ثبت می‌شود.`}
-        confirmLabel="ثبت دلیل و مشاهده"
-        tone="primary"
-        requireReason
-        reasonLabel="دلیل مشاهده محتوا"
-        warnings={["مشاهده در گزارش رویدادها ثبت می‌شود.", "این دسترسی به پیام‌های E2EE قبلی گسترش نمی‌یابد."]}
-        onClose={() => setAccessOpen(false)}
-        onConfirm={(reason) => {
-          recordAdminAccess(conversation.id, reason);
-          setGranted({ reason, at: new Date().toISOString() });
-          setAccessOpen(false);
-          pushToast({
-            tone: "warning",
-            title: "دسترسی مدیریتی فعال شد",
-            description: "مشاهده در گزارش حسابرسی ثبت شد.",
-          });
-        }}
-      />
     </>
   );
 }

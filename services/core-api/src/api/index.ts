@@ -24,6 +24,7 @@ export function buildRouter(): Router {
   const router = new Router();
 
   router.add("GET", "/setup/status", setup.setupStatus);
+  router.add("GET", "/setup/public-config", setup.publicConfig);
   router.add("POST", "/setup/bootstrap", setup.setupBootstrap);
 
   router.add("POST", "/auth/login", auth.login);

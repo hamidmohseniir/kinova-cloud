@@ -1,8 +1,11 @@
 import { appendAudit } from "../audit.js";
 import {
+  bearerToken,
   createSession,
+  refreshTtlSeconds,
   requireAuth,
   revokeSession as revokeSessionRow,
+  revokeSessionByRefreshToken,
   rotateSession,
   type AuthContext,
   type UserRow,
@@ -10,17 +13,23 @@ import {
 import { execute, newId, queryAll, queryFirst } from "../db.js";
 import {
   ApiError,
+  assertTrustedOrigin,
+  clearRefreshCookieHeader,
   clientIp,
   nowIso,
   pagination,
   randomToken,
+  readCookie,
   readJsonBody,
+  REFRESH_COOKIE,
+  refreshCookieHeader,
   requireDb,
   requireEmail,
   requireString,
   sha256Hex,
   success,
   userAgent,
+  withSetCookie,
 } from "../http.js";
 import { verifyPassword } from "../password.js";
 import { clearRateLimit, hitRateLimit, incrementRateLimit, peekRateLimit } from "../rate-limit.js";
@@ -181,49 +190,94 @@ export async function login(ctx: RouteContext): Promise<Response> {
     ctx.now,
   );
 
-  return success({
-    user: publicUser(user),
-    member: member
-      ? { id: member.id, role: member.role, status: member.status, joinedAt: member.joined_at }
-      : null,
-    admin: admin ? { id: admin.id, status: admin.status } : null,
-    session: {
-      id: session.sessionId,
-      accessToken: session.accessToken,
-      refreshToken: session.refreshToken,
-      accessExpiresAt: session.accessExpiresAt,
-      refreshExpiresAt: session.refreshExpiresAt,
-    },
-  });
+  return withSetCookie(
+    success({
+      user: publicUser(user),
+      member: member
+        ? { id: member.id, role: member.role, status: member.status, joinedAt: member.joined_at }
+        : null,
+      admin: admin ? { id: admin.id, status: admin.status } : null,
+      session: {
+        id: session.sessionId,
+        accessToken: session.accessToken,
+        refreshToken: session.refreshToken,
+        accessExpiresAt: session.accessExpiresAt,
+        refreshExpiresAt: session.refreshExpiresAt,
+      },
+    }),
+    refreshCookieHeader(ctx.request, session.refreshToken, refreshTtlSeconds(ctx.env)),
+  );
 }
 
 export async function refresh(ctx: RouteContext): Promise<Response> {
   requireDb(ctx.env);
   const body = await readJsonBody(ctx.request);
-  const token = requireString(body, "refreshToken", { minLength: 16, maxLength: 200, trim: false });
+  const rawToken = body["refreshToken"];
+  const bodyToken = typeof rawToken === "string" ? rawToken.trim() : "";
+  let token: string;
+  if (bodyToken) {
+    token = requireString(body, "refreshToken", { minLength: 16, maxLength: 200, trim: false });
+  } else {
+    const cookieToken = readCookie(ctx.request, REFRESH_COOKIE);
+    if (!cookieToken) {
+      throw new ApiError(401, "invalid_refresh_token", "The refresh token is not valid.");
+    }
+    assertTrustedOrigin(ctx.request, ctx.env);
+    token = cookieToken;
+  }
   const { issued } = await rotateSession(ctx.env, token, ctx.now);
-  return success({
-    session: {
-      id: issued.sessionId,
-      accessToken: issued.accessToken,
-      refreshToken: issued.refreshToken,
-      accessExpiresAt: issued.accessExpiresAt,
-      refreshExpiresAt: issued.refreshExpiresAt,
-    },
-  });
+  return withSetCookie(
+    success({
+      session: {
+        id: issued.sessionId,
+        accessToken: issued.accessToken,
+        refreshToken: issued.refreshToken,
+        accessExpiresAt: issued.accessExpiresAt,
+        refreshExpiresAt: issued.refreshExpiresAt,
+      },
+    }),
+    refreshCookieHeader(ctx.request, issued.refreshToken, refreshTtlSeconds(ctx.env)),
+  );
 }
 
 export async function logout(ctx: RouteContext): Promise<Response> {
   const db = requireDb(ctx.env);
-  const auth = await requireAuth(ctx.request, ctx.env, ctx.now);
-  await revokeSessionRow(db, auth.session.id, "logout", ctx.now);
-  const actor = actorFor(auth);
-  await appendAudit(
-    db,
-    { ...actor, action: "auth.logout", targetType: "session", targetId: auth.session.id, result: "success" },
-    ctx.now,
-  );
-  return success({ revoked: true });
+  const token = bearerToken(ctx.request);
+  let revoked = false;
+  if (token) {
+    const auth = await requireAuth(ctx.request, ctx.env, ctx.now);
+    await revokeSessionRow(db, auth.session.id, "logout", ctx.now);
+    revoked = true;
+    const actor = actorFor(auth);
+    await appendAudit(
+      db,
+      { ...actor, action: "auth.logout", targetType: "session", targetId: auth.session.id, result: "success" },
+      ctx.now,
+    );
+  } else {
+    const cookieToken = readCookie(ctx.request, REFRESH_COOKIE);
+    if (!cookieToken) {
+      throw new ApiError(401, "unauthorized", "A valid access token is required.");
+    }
+    assertTrustedOrigin(ctx.request, ctx.env);
+    const outcome = await revokeSessionByRefreshToken(db, cookieToken, "logout", ctx.now);
+    revoked = outcome.revoked;
+    if (outcome.revoked && outcome.sessionId) {
+      await appendAudit(
+        db,
+        {
+          actorType: outcome.adminId ? "admin" : outcome.memberId ? "member" : "anonymous",
+          actorId: outcome.adminId ?? outcome.memberId ?? outcome.userId,
+          action: "auth.logout",
+          targetType: "session",
+          targetId: outcome.sessionId,
+          result: "success",
+        },
+        ctx.now,
+      );
+    }
+  }
+  return withSetCookie(success({ revoked }), clearRefreshCookieHeader(ctx.request));
 }
 
 export async function logoutAll(ctx: RouteContext): Promise<Response> {
@@ -249,7 +303,7 @@ export async function logoutAll(ctx: RouteContext): Promise<Response> {
     },
     ctx.now,
   );
-  return success({ revoked: true });
+  return withSetCookie(success({ revoked: true }), clearRefreshCookieHeader(ctx.request));
 }
 
 export async function me(ctx: RouteContext): Promise<Response> {

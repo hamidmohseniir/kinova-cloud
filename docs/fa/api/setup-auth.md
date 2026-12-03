@@ -12,6 +12,34 @@
 
 بدون احراز هویت. وضعیت راه‌اندازی اولیه را برمی‌گرداند (آیا مدیر اولیه ساخته شده و آیا راه‌اندازی پذیرفته می‌شود). هیچ توکن یا Secretی برنمی‌گردد.
 
+### `GET /api/v1/setup/public-config`
+
+بدون احراز هویت و ایمن حتی پیش از تکمیل راه‌اندازی. هویت عمومی پایدارِ نصب و فراداده‌ی قابلیت‌ها را برای تشخیص زمان‌اجرا (runtime discovery) برمی‌گرداند. هیچ توکن، اعتبارنامه، جزئیات ذخیره‌سازی، شناسه حساب، کلید خصوصی یا Secretی ندارد.
+
+```json
+{
+  "success": true,
+  "data": {
+    "schemaVersion": 1,
+    "installationId": "kin_7QpV4mS1rXa9ZtB2",
+    "apiVersion": "v1",
+    "apiBaseUrl": "https://cloud.example.test",
+    "environment": "production",
+    "setup": { "completed": false },
+    "capabilities": {
+      "messaging": true, "files": true, "backups": true, "audit": true,
+      "adminContentAccess": true, "e2ee": true, "directUpload": false, "scheduledJobs": false
+    },
+    "auth": { "login": true, "refreshCookie": true, "reauth": true, "deviceHeader": true }
+  }
+}
+```
+
+- `installationId` با الگوی `^kin_[A-Za-z0-9_-]{16,}$` یک‌بار تولید و در به‌روزرسانی‌ها و استقرارهای بعدی حفظ می‌شود و مستقل از شناسه‌ی حساب Cloudflare است.
+- `apiBaseUrl` همان Origin معتبر HTTPS از `KINOVA_PUBLIC_API_URL` است و اگر تنظیم نشده یا ناامن باشد (غیر HTTPS، دارای اعتبارنامه، query، مسیر یا fragment) مقدار `null` برمی‌گردد؛ API هیچ مقدار ناامنی را بازنمی‌تاباند.
+- `environment` پیش‌فرض `production` است و از `KINOVA_ENVIRONMENT` پیروی می‌کند.
+- CORS از `KINOVA_ALLOWED_ORIGINS` پیروی می‌کند؛ پنل مدیریت در دامنه‌ی جدا باید Origin خود را در آن فهرست ثبت کند.
+
 ### `POST /api/v1/setup/bootstrap`
 
 بدون احراز هویت؛ فقط یک بار و فقط با توکن یک‌بارمصرفِ دارای انقضا.
@@ -58,19 +86,28 @@
 }
 ```
 
+پاسخ همچنین کوکی چرخشی `kinova_refresh` را تنظیم می‌کند (`HttpOnly`، `Path=/api/v1/auth`، `SameSite=Strict` در همان دامنه و `None; Secure` در دامنه‌ی جدا، با انقضای توکن تازه‌سازی). کلاینت مرورگر فقط `accessToken` را در حافظه نگه می‌دارد و به این کوکی تکیه می‌کند.
+
 - `401` برای اعتبارنامه‌ی نامعتبر (بدون افشای اینکه ایمیل وجود دارد)، `429 rate_limited` پس از عبور از سقف تلاش.
 
 ### `POST /api/v1/auth/refresh`
+
+توکن تازه‌سازی می‌تواند در بدنه‌ی JSON **یا** در کوکی `kinova_refresh` فرستاده شود:
 
 ```json
 { "refreshToken": "..." }
 ```
 
-توکن تازه‌سازی را می‌چرخاند و نشست جدید می‌دهد: `{ "session": { "id", "accessToken", "refreshToken", "accessExpiresAt", "refreshExpiresAt" } }`. استفاده از توکن چرخیده‌شده یا باطل `401`.
+توکن تازه‌سازی را می‌چرخاند و نشست جدید می‌دهد: `{ "session": { "id", "accessToken", "refreshToken", "accessExpiresAt", "refreshExpiresAt" } }` و کوکی جدید تنظیم می‌کند. استفاده از توکن چرخیده‌شده یا باطل `401`.
+
+وقتی توکن از کوکی می‌آید، درخواست باید `Origin` مجاز داشته باشد؛ در غیر این صورت پیش از چرخش رد می‌شود:
+
+- `403 origin_required` — نبود هدر `Origin` همراه توکن کوکی.
+- `403 origin_not_allowed` — `Origin` نه همان Origin سرویس است و نه در `KINOVA_ALLOWED_ORIGINS`.
 
 ### `POST /api/v1/auth/logout`
 
-نشست جاری را باطل می‌کند: `{ "revoked": true }`.
+نشست جاری را با توکن Bearer، یا نشستِ ارجاع‌شده در کوکی `kinova_refresh` را (بدون Bearer، با `Origin` مجاز) باطل می‌کند: `{ "revoked": true }`. کوکی همیشه پاک می‌شود. در حالت کوکی، نبودِ Origin مجاز `403 origin_required` / `403 origin_not_allowed` می‌دهد.
 
 ### `POST /api/v1/auth/logout-all`
 

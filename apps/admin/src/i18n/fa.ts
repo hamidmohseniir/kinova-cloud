@@ -91,6 +91,7 @@ export const providerStatusLabels: Record<string, string> = {
   connected: "متصل",
   disconnected: "قطع",
   error: "خطا",
+  unsupported: "پشتیبانی نمی‌شود",
 };
 
 export const providerKindLabels: Record<string, string> = {
@@ -114,10 +115,11 @@ export const fileKindLabels: Record<string, string> = {
 };
 
 export const fileStatusLabels: Record<string, string> = {
+  pending: "در انتظار ذخیره‌سازی",
   stored: "ذخیره‌شده",
   archived: "آرشیو",
   orphan: "بدون مکالمه",
-  cleanup: "در انتظار پاک‌سازی",
+  deleted: "حذف‌شده",
 };
 
 export const backupStatusLabels: Record<string, string> = {
@@ -189,6 +191,6 @@ export const copy = {
   profile: "پروفایل مدیر",
   securityLink: "امنیت",
   prototypeNotice:
-    "این نسخه فقط رابط کاربری است؛ همه عملیات در حافظه شبیه‌سازی می‌شوند و به سرور متصل نیست.",
+    "این پنل با API نصب شما کار می‌کند. وضعیت اتصال، محیط و محدودیت قابلیت‌ها در نوار بالای صفحه نمایش داده می‌شود؛ قابلیت‌های پشتیبانی‌نشده به‌صورت صریح اعلام می‌شوند.",
   dataContract: "قرارداد API",
 };

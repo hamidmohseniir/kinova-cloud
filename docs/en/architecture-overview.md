@@ -1,6 +1,6 @@
 # Architecture Overview
 
-> Status: the deployment engine and installer UI (Phase 1) and the real backend/API (Phase 2) are implemented. What exists is documented in [backend architecture](architecture/backend.md), [security architecture](security/architecture.md), and the [API reference](api/README.md); this page is the planned platform overview. See [deployment-engine.md](deployment-engine.md) for exactly how deployment works.
+> Status: the deployment engine and installer UI (Phase 1) and the real backend/API (Phase 2) are implemented. What exists is documented in [backend architecture](architecture/backend.md), [security architecture](security/architecture.md), and the [API reference](api/README.md); this page is the planned platform overview. See [deployment-engine.md](deployment-engine.md) for exactly how deployment works, and [admin-runtime.md](admin-runtime.md) for how the admin panel resolves and validates the API of a specific installation.
 
 - [فارسی](../fa/architecture-overview.md)
 

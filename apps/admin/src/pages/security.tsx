@@ -6,51 +6,40 @@ import {
   Card,
   ConfirmDialog,
   EmptyState,
-  Field,
   KeyValue,
   Modal,
   PageHeader,
-  Toggle,
 } from "../components/primitives";
-import { logResultLabels } from "../i18n/fa";
+import { logResultLabels, roleLabels } from "../i18n/fa";
 import { formatDateTime, formatNumber, timeAgo } from "../lib/format";
 import { routeHref } from "../lib/router";
 import { useStore } from "../state/store";
 import type { AdminSession } from "../state/types";
 
-function passwordIssue(value: string) {
-  if (value.length < 8) return "رمز جدید باید حداقل ۸ نویسه باشد.";
-  if (!/[A-Za-z]/.test(value) || !/[0-9]/.test(value)) return "رمز جدید باید شامل حرف و عدد باشد.";
-  return null;
-}
-
 export function SecurityPage() {
-  const { state, revokeSession, updateSetting, pushToast } = useStore();
+  const { state, revokeSession, pushToast } = useStore();
   const [sessionTarget, setSessionTarget] = useState<AdminSession | null>(null);
-  const [passwordOpen, setPasswordOpen] = useState(false);
   const [rotationOpen, setRotationOpen] = useState(false);
-  const [currentPassword, setCurrentPassword] = useState("");
-  const [newPassword, setNewPassword] = useState("");
-  const [confirmPassword, setConfirmPassword] = useState("");
-  const [passwordTouched, setPasswordTouched] = useState(false);
+  const [busy, setBusy] = useState(false);
 
   const setting = (id: string) => state.settings.find((entry) => entry.id === id);
-  const reauth = Boolean(setting("security.reauthSensitive")?.value);
-  const mfa = Boolean(setting("security.requireAdminMfa")?.value);
-  const loginAlert = Boolean(setting("security.loginAlert")?.value);
-
-  const newPasswordError = passwordIssue(newPassword);
-  const mismatch = confirmPassword.length > 0 && confirmPassword !== newPassword;
-  const passwordValid = currentPassword.length > 0 && !newPasswordError && !mismatch && confirmPassword.length > 0;
-
-  const toggleSetting = (id: string, title: string) => (checked: boolean) => {
-    updateSetting(id, checked);
-    pushToast({ tone: "warning", title: `«${title}» به‌روزرسانی شد`, description: "تغییر تنظیمات امنیتی در گزارش حسابرسی ثبت شد." });
-  };
+  const reauthTtl = Number(setting("security.reauthTtlMinutes")?.value ?? 0);
+  const failedLimit = Number(setting("security.failedLoginLimit")?.value ?? 0);
+  const adminMember = state.members.find((member) => member.id === state.admin.memberId);
 
   const failedLogins = state.loginHistory.filter((record) => record.result === "failed").length;
   const conversationTitle = (id: string) =>
     state.conversations.find((conversation) => conversation.id === id)?.title ?? id;
+
+  const revoke = async (session: AdminSession) => {
+    if (busy) return;
+    setBusy(true);
+    const result = await revokeSession(session.id);
+    setBusy(false);
+    setSessionTarget(null);
+    if (result.ok) pushToast({ tone: "warning", title: "نشست ابطال شد", description: session.device });
+    else pushToast({ tone: "error", title: "ابطال نشست ناموفق", description: result.message });
+  };
 
   return (
     <>
@@ -59,14 +48,24 @@ export function SecurityPage() {
         description="وضعیت حساب مدیر، نشست‌ها، تاریخچه ورود، کلید مدیریتی، سیاست تأیید مجدد و گزارش دسترسی به محتوا."
         meta={
           <>
-            <Badge tone={state.admin.mfaEnabled ? "ok" : "bad"} dot>
-              {state.admin.mfaEnabled ? "MFA فعال" : "MFA غیرفعال"}
+            <Badge tone="muted" dot>
+              MFA در API فعلی پشتیبانی نمی‌شود
             </Badge>
             {failedLogins > 0 ? <Badge tone="warn">{formatNumber(failedLogins)} ورود ناموفق</Badge> : null}
           </>
         }
         actions={
-          <Button variant="primary" icon="lock" onClick={() => setPasswordOpen(true)}>
+          <Button
+            variant="secondary"
+            icon="lock"
+            onClick={() =>
+              pushToast({
+                tone: "error",
+                title: "تغییر رمز در این نسخه پشتیبانی نمی‌شود",
+                description: "API فعلی امکان تغییر رمز مدیر را از پنل وب ارائه نمی‌دهد.",
+              })
+            }
+          >
             تغییر رمز عبور
           </Button>
         }
@@ -78,10 +77,10 @@ export function SecurityPage() {
             rows={[
               { label: "نام", value: state.admin.name },
               { label: "نقش مدیریتی", value: state.admin.role },
-              { label: "نقش خانوادگی", value: "عضو عادی خانواده" },
-              { label: "ورود آخر", value: formatDateTime(state.admin.lastLogin) },
-              { label: "احراز هویت دومرحله‌ای", value: mfa ? <Badge tone="ok">الزامی</Badge> : <Badge tone="warn">اختیاری</Badge> },
-              { label: "تأیید مجدد عملیات حساس", value: reauth ? <Badge tone="ok">فعال</Badge> : <Badge tone="bad">غیرفعال</Badge> },
+              { label: "نقش خانوادگی", value: adminMember ? roleLabels[adminMember.role] : "نامشخص" },
+              { label: "ورود آخر", value: state.admin.lastLogin ? formatDateTime(state.admin.lastLogin) : "—" },
+              { label: "احراز هویت دومرحله‌ای", value: <Badge tone="muted">پشتیبانی نمی‌شود</Badge> },
+              { label: "تأیید مجدد عملیات حساس", value: <Badge tone="ok">الزامی در سرور</Badge> },
             ]}
           />
           <div className="row" style={{ gap: 8, marginTop: 10 }}>
@@ -96,30 +95,18 @@ export function SecurityPage() {
           </div>
         </Card>
 
-        <Card title="سیاست‌های امنیتی" subtitle="ذخیره فوری با ثبت در گزارش">
-          <div className="stack">
-            <div className="setting-row">
-              <div className="setting-text">
-                <strong className="small">الزام MFA برای مدیر</strong>
-                <p className="muted small">ورود مدیر بدون عامل دوم مجاز نباشد.</p>
-              </div>
-              <Toggle checked={mfa} label="الزام MFA" onChange={toggleSetting("security.requireAdminMfa", "الزام MFA")} />
-            </div>
-            <div className="setting-row">
-              <div className="setting-text">
-                <strong className="small">تأیید مجدد برای عملیات حساس</strong>
-                <p className="muted small">مشاهده محتوا، تغییر رمزنگاری و بازیابی نیازمند احراز هویت مجدد است.</p>
-              </div>
-              <Toggle checked={reauth} label="تأیید مجدد" onChange={toggleSetting("security.reauthSensitive", "تأیید مجدد")} />
-            </div>
-            <div className="setting-row">
-              <div className="setting-text">
-                <strong className="small">اعلان ورود از دستگاه جدید</strong>
-                <p className="muted small">برای هر ورود ناشناس به مدیر اطلاع داده شود.</p>
-              </div>
-              <Toggle checked={loginAlert} label="اعلان ورود" onChange={toggleSetting("security.loginAlert", "اعلان ورود")} />
-            </div>
-          </div>
+        <Card title="سیاست‌های امنیتی" subtitle="مقادیر واقعی از تنظیمات سرور">
+          <KeyValue
+            rows={[
+              { label: "محدودیت ورود ناموفق", value: failedLimit > 0 ? `${formatNumber(failedLimit)} تلاش` : "نامشخص" },
+              { label: "اعتبار تأیید مجدد", value: reauthTtl > 0 ? `${formatNumber(reauthTtl)} دقیقه` : "نامشخص" },
+              { label: "الزام MFA", value: <Badge tone="muted">در API فعلی پشتیبانی نمی‌شود</Badge> },
+              { label: "اعلان ورود از دستگاه جدید", value: <Badge tone="muted">در API فعلی پشتیبانی نمی‌شود</Badge> },
+            ]}
+          />
+          <p className="muted small" style={{ marginTop: 8 }}>
+            مقادیر قابل ویرایش در صفحه <a href={routeHref("/settings")}>تنظیمات و سیاست‌ها</a> قرار دارند.
+          </p>
         </Card>
       </div>
 
@@ -135,11 +122,11 @@ export function SecurityPage() {
         <div className="grid cols-2">
           <KeyValue
             rows={[
-              { label: "نسخه کلید", value: `v${formatNumber(state.key.version)}` },
-              { label: "وضعیت", value: state.key.status === "ready" ? <Badge tone="ok">آماده</Badge> : <Badge tone="warn">در حال چرخش</Badge> },
-              { label: "تاریخ ایجاد", value: formatDateTime(state.key.createdAt) },
-              { label: "نسخه‌های پشتیبان", value: `${formatNumber(state.key.backups)} نسخه` },
-              { label: "آخرین بررسی سلامت کلید", value: formatDateTime(state.key.lastVerified) },
+              { label: "نسخه کلید", value: state.key.version > 0 ? `v${formatNumber(state.key.version)}` : "ثبت نشده" },
+              { label: "وضعیت", value: state.key.version === 0 ? <Badge tone="muted">کلید مدیریتی ثبت نشده</Badge> : state.key.status === "ready" ? <Badge tone="ok">آماده</Badge> : <Badge tone="warn">در حال چرخش</Badge> },
+              { label: "تاریخ ایجاد", value: state.key.createdAt ? formatDateTime(state.key.createdAt) : "—" },
+              { label: "نسخه‌های پشتیبان کلید", value: `${formatNumber(state.key.backups)} نسخه` },
+              { label: "آخرین بررسی سلامت کلید", value: state.key.lastVerified ? formatDateTime(state.key.lastVerified) : "—" },
             ]}
           />
           <div className="callout callout-warn">
@@ -201,7 +188,10 @@ export function SecurityPage() {
             )}
           </Card>
 
-          <Card title="تاریخچه ورود" subtitle="۱۰ ورود آخر">
+          <Card title="تاریخچه ورود" subtitle="ورودهای ثبت‌شده توسط سرور">
+            {state.loginHistory.length === 0 ? (
+              <EmptyState icon="clock" title="ورودی ثبت نشده" description="تاریخچه ورود از API دریافت نشد یا خالی است." />
+            ) : (
             <div className="table-wrap">
               <table className="table">
                 <thead>
@@ -228,13 +218,18 @@ export function SecurityPage() {
                 </tbody>
               </table>
             </div>
+            )}
           </Card>
         </div>
 
         <div className="stack">
-          <Card title="گزارش دسترسی مدیریتی" subtitle="هر مشاهده محتوا با دلیل ثبت می‌شود">
+          <Card title="گزارش دسترسی مدیریتی" subtitle="رخدادهای دسترسی ثبت‌شده در حسابرسی">
             {state.adminAccess.length === 0 ? (
-              <EmptyState icon="eye" title="دسترسی ثبت نشده است" description="هنوز محتوایی توسط مدیر مشاهده نشده است." />
+              <EmptyState
+                icon="eye"
+                title="دسترسی مدیریتی ثبت نشده"
+                description="مشاهده محتوای مدیریتی از پنل وب در API فعلی پشتیبانی نمی‌شود؛ رخدادی ثبت نشده است."
+              />
             ) : (
               <ul className="timeline">
                 {state.adminAccess.map((entry) => (
@@ -251,10 +246,10 @@ export function SecurityPage() {
 
           <Card title="هشدارهای امنیتی">
             <ul className="plain-list small">
-              <li>تغییر حالت رمزنگاری و مشاهده محتوای مدیریتی از عملیات حساس هستند و نیازمند تأیید مجدد‌اند.</li>
-              <li>در صورت غیرفعال‌بودن MFA، ورود مدیر با رمز تنها انجام می‌شود؛ فعال‌سازی آن توصیه می‌شود.</li>
-              <li>ابطال نشست‌ها بلافاصله اعمال می‌شود؛ ابطال دستگاه نیز توکن‌های فعال را باطل می‌کند.</li>
-              <li>گزارش‌های حسابرسی فقط-افزودنی طراحی می‌شوند تا قابل دستکاری نباشند.</li>
+              <li>تغییر حالت رمزنگاری، بازیابی و لغو دستگاه از عملیات حساس‌اند و در سرور نیازمند تأیید مجدد و دلیل‌اند.</li>
+              <li>احراز هویت دومرحله‌ای و اعلان ورود در API فعلی پشتیبانی نمی‌شوند.</li>
+              <li>ابطال نشست بلافاصله اعمال می‌شود؛ ابطال دستگاه نیز توکن‌های فعال آن را باطل می‌کند.</li>
+              <li>گزارش حسابرسی در سرور فقط-افزودنی است و از این رابط قابل ویرایش یا حذف نیست.</li>
             </ul>
           </Card>
         </div>
@@ -268,104 +263,13 @@ export function SecurityPage() {
         warnings={["این دستگاه باید مجدداً احراز هویت شود.", "عملیات در گزارش رویدادها ثبت می‌شود."]}
         onClose={() => setSessionTarget(null)}
         onConfirm={() => {
-          if (sessionTarget) {
-            revokeSession(sessionTarget.id);
-            pushToast({ tone: "warning", title: "نشست ابطال شد", description: sessionTarget.device });
-          }
-          setSessionTarget(null);
+          if (sessionTarget) void revoke(sessionTarget);
         }}
       />
 
-      <Modal
-        open={passwordOpen}
-        title="تغییر رمز عبور"
-        description="در نسخه واقعی این عملیات پس از احراز هویت مجدد انجام می‌شود."
-        onClose={() => setPasswordOpen(false)}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setPasswordOpen(false)}>
-              انصراف
-            </Button>
-            <Button
-              variant="primary"
-              disabled={!passwordValid}
-              onClick={() => {
-                setPasswordTouched(true);
-                if (!passwordValid) return;
-                setPasswordOpen(false);
-                setCurrentPassword("");
-                setNewPassword("");
-                setConfirmPassword("");
-                setPasswordTouched(false);
-                pushToast({
-                  tone: "warning",
-                  title: "درخواست تغییر رمز ثبت شد",
-                  description: "در نسخه واقعی پس از تأیید مجدد، نشست‌های دیگر باطل می‌شوند.",
-                });
-              }}
-            >
-              ثبت تغییر
-            </Button>
-          </>
-        }
-      >
-        <Field label="رمز فعلی" htmlFor="current-password" required>
-          <input
-            id="current-password"
-            className="input ltr-input"
-            type="password"
-            autoComplete="current-password"
-            value={currentPassword}
-            onChange={(event) => setCurrentPassword(event.target.value)}
-            onBlur={() => setPasswordTouched(true)}
-          />
-        </Field>
-        <Field
-          label="رمز جدید"
-          htmlFor="new-password"
-          required
-          error={passwordTouched && newPasswordError ? newPasswordError : undefined}
-          help="حداقل ۸ نویسه شامل حرف و عدد."
-        >
-          <input
-            id="new-password"
-            className="input ltr-input"
-            type="password"
-            autoComplete="new-password"
-            value={newPassword}
-            onChange={(event) => setNewPassword(event.target.value)}
-            onBlur={() => setPasswordTouched(true)}
-          />
-        </Field>
-        <Field
-          label="تکرار رمز جدید"
-          htmlFor="confirm-password"
-          required
-          error={mismatch ? "تکرار رمز مطابقت ندارد." : undefined}
-        >
-          <input
-            id="confirm-password"
-            className="input ltr-input"
-            type="password"
-            autoComplete="new-password"
-            value={confirmPassword}
-            onChange={(event) => setConfirmPassword(event.target.value)}
-            onBlur={() => setPasswordTouched(true)}
-          />
-        </Field>
-        <div className="callout callout-warn">
-          <Icon name="alertTriangle" size={16} />
-          <div className="small">
-            بر اساس تنظیمات فعلی، با تغییر رمز، همه نشست‌های دیگر باطل می‌شوند. مبلغ یا اطلاعات حساسی در این فرم ذخیره
-            نمی‌شود.
-          </div>
-        </div>
-      </Modal>
-
       <Modal open={rotationOpen} title="برنامه چرخش کلید" onClose={() => setRotationOpen(false)}>
         <p className="small">
-          چرخش کلید مدیریتی یک عملیات زیرساختی است که در این نمونه رابط کاربری انجام نمی‌شود. برنامه پیشنهادی برای نسخه
-          واقعی:
+          چرخش کلید مدیریتی در API فعلی پشتیبانی نمی‌شود و از این پنل انجام نمی‌گیرد. برنامه پیشنهادی برای مرحله بعد:
         </p>
         <ol className="help-steps">
           <li>پشتیبان‌گیری و راستی‌آزمایی کلید عمومی فعلی.</li>

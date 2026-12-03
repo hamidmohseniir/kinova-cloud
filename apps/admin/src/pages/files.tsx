@@ -14,7 +14,7 @@ import {
   Select,
   SortHeader,
 } from "../components/primitives";
-import { fileKindLabels, fileStatusLabels, providerKindLabels } from "../i18n/fa";
+import { fileKindLabels, fileStatusLabels } from "../i18n/fa";
 import { formatBytes, formatDateTime, formatNumber, timeAgo } from "../lib/format";
 import { useStore } from "../state/store";
 import type { FileStatus, MediaFile } from "../state/types";
@@ -26,7 +26,7 @@ const statusTone = (status: FileStatus) =>
   status === "stored" ? "ok" : status === "archived" ? "muted" : status === "orphan" ? "warn" : "bad";
 
 export function FilesPage() {
-  const { state, updateFile, deleteFile, pushToast } = useStore();
+  const { state, updateFile, deleteFile, cleanupOrphans, pushToast } = useStore();
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState("all");
   const [status, setStatus] = useState("all");
@@ -38,6 +38,7 @@ export function FilesPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<MediaFile | null>(null);
   const [cleanupOpen, setCleanupOpen] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
 
   const defaultProvider = state.providers.find((entry) => entry.isDefault);
   const quotaPercent = defaultProvider?.quota
@@ -78,11 +79,44 @@ export function FilesPage() {
 
   const selected = state.files.find((file) => file.id === selectedId) ?? null;
 
+  const applyStatus = async (file: MediaFile, next: "archived" | "stored", successTitle: string) => {
+    if (busy) return;
+    setBusy(file.id);
+    const result = await updateFile(file.id, { status: next });
+    setBusy(null);
+    if (result.ok) pushToast({ tone: "success", title: successTitle, description: file.name });
+    else pushToast({ tone: "error", title: "تغییر وضعیت فایل ناموفق", description: result.message });
+  };
+
+  const removeFile = async (file: MediaFile) => {
+    if (busy) return;
+    setBusy(file.id);
+    const result = await deleteFile(file.id);
+    setBusy(null);
+    setDeleteTarget(null);
+    if (result.ok) {
+      setSelectedId(null);
+      pushToast({ tone: "warning", title: "فایل حذف شد", description: file.name });
+    } else {
+      pushToast({ tone: "error", title: "حذف فایل ناموفق", description: result.message });
+    }
+  };
+
+  const runCleanup = async () => {
+    if (busy) return;
+    setBusy("cleanup");
+    const result = await cleanupOrphans(orphanFiles.map((file) => file.id));
+    setBusy(null);
+    setCleanupOpen(false);
+    if (result.ok) pushToast({ tone: "success", title: "پاک‌سازی اجرا شد", description: "سرور فایل‌های یتیم واجد شرایط را حذف کرد." });
+    else pushToast({ tone: "error", title: "پاک‌سازی ناموفق", description: result.message });
+  };
+
   return (
     <>
       <PageHeader
         title="فایل‌ها و رسانه‌ها"
-        description="مدیریت کامل فایل‌ها: نگهداری، آرشیو، مهاجرت میان ارائه‌دهندگان، پاک‌سازی و حذف با تأیید."
+        description="نگهداری، آرشیو، بازگردانی، پاک‌سازی یتیم‌ها و حذف فایل با تأیید. جزئیات فایل به محتوای رمزنگاری‌شده دسترسی نمی‌دهد."
         meta={
           <>
             <Badge tone="info">{formatNumber(state.files.length)} فایل</Badge>
@@ -151,7 +185,7 @@ export function FilesPage() {
               { value: "stored", label: "ذخیره‌شده" },
               { value: "archived", label: "آرشیو" },
               { value: "orphan", label: "یتیم" },
-              { value: "cleanup", label: "آماده پاک‌سازی" },
+              { value: "deleted", label: "حذف‌شده" },
             ]}
           />
           <Select
@@ -247,40 +281,31 @@ export function FilesPage() {
                 },
               ]}
             />
-            <label className="field">
-              <span>مهاجرت به ارائه‌دهنده دیگر</span>
-              <Select
-                value={selected.providerId}
-                onChange={(value) => {
-                  updateFile(selected.id, { providerId: value });
-                  pushToast({ tone: "success", title: "مهاجرت فایل ثبت شد", description: "جابه‌جایی در نسخه واقعی پس از تأیید انجام می‌شود." });
-                }}
-                ariaLabel="انتخاب ارائه‌دهنده مقصد"
-                options={state.providers.map((entry) => ({ value: entry.id, label: `${entry.name} — ${providerKindLabels[entry.kind]}` }))}
-              />
-            </label>
+            <div className="callout callout-info" style={{ marginBottom: 12 }}>
+              <Icon name="info" size={16} />
+              <div className="small">
+                مهاجرت فایل بین ارائه‌دهنده‌ها در API فعلی پشتیبانی نمی‌شود. تغییر ارائه‌دهنده پیش‌فرض فقط مقصد
+                بارگذاری‌های جدید است و این فایل را جابه‌جا نمی‌کند.
+              </div>
+            </div>
             <div className="actions">
               <Button
                 variant="secondary"
                 icon="archive"
-                onClick={() => {
-                  updateFile(selected.id, { status: "archived" });
-                  pushToast({ tone: "success", title: "فایل آرشیو شد" });
-                }}
+                disabled={busy !== null || selected.status === "archived"}
+                onClick={() => void applyStatus(selected, "archived", "فایل آرشیو شد")}
               >
-                آرشیو
+                {busy === selected.id ? "در حال اجرا…" : "آرشیو"}
               </Button>
               <Button
                 variant="ghost"
                 icon="refresh"
-                onClick={() => {
-                  updateFile(selected.id, { status: "stored" });
-                  pushToast({ tone: "info", title: "وضعیت فایل به ذخیره‌شده بازگشت" });
-                }}
+                disabled={busy !== null || selected.status === "stored"}
+                onClick={() => void applyStatus(selected, "stored", "فایل بازگردانی شد")}
               >
-                بازگردانی وضعیت
+                بازگردانی از آرشیو
               </Button>
-              <Button variant="danger" icon="trash" onClick={() => setDeleteTarget(selected)}>
+              <Button variant="danger" icon="trash" disabled={busy !== null} onClick={() => setDeleteTarget(selected)}>
                 حذف
               </Button>
             </div>
@@ -294,15 +319,10 @@ export function FilesPage() {
         description={`فایل «${deleteTarget?.name ?? ""}» از فضای ذخیره‌سازی حذف می‌شود. این عملیات قابل بازگشت نیست.`}
         confirmLabel="حذف فایل"
         tone="danger"
-        warnings={["فایل از ارائه‌دهنده فعلی حذف می‌شود.", "در نسخه واقعی، حذف ممکن است همیشه قابل بازیابی از نسخه پشتیبان نباشد."]}
+        warnings={["فایل از ارائه‌دهنده فعلی حذف می‌شود.", "بازیابی از نسخه پشتیبان برای فایل‌ها در API فعلی پشتیبانی نمی‌شود.", "حذف در گزارش رویدادها ثبت می‌شود."]}
         onClose={() => setDeleteTarget(null)}
         onConfirm={() => {
-          if (deleteTarget) {
-            deleteFile(deleteTarget.id);
-            setDeleteTarget(null);
-            setSelectedId(null);
-            pushToast({ tone: "warning", title: "فایل حذف شد", description: "رویداد در گزارش حسابرسی ثبت شد." });
-          }
+          if (deleteTarget) void removeFile(deleteTarget);
         }}
       />
 
@@ -312,13 +332,9 @@ export function FilesPage() {
         description={`${formatNumber(orphanFiles.length)} فایل بدون مکالمه (${formatBytes(orphanBytes)}) حذف خواهد شد.`}
         confirmLabel="پاک‌سازی"
         tone="danger"
-        warnings={["فایل‌های یتیم ممکن است هنوز در دستگاه اعضا کش شده باشند.", "این عملیات فقط در Mock انجام می‌شود و به فضای واقعی دسترسی ندارد."]}
+        warnings={["فایل‌های یتیم ممکن است هنوز در دستگاه اعضا کش شده باشند.", "این عملیات قابل بازگشت نیست و در گزارش رویدادها ثبت می‌شود."]}
         onClose={() => setCleanupOpen(false)}
-        onConfirm={() => {
-          orphanFiles.forEach((file) => deleteFile(file.id));
-          setCleanupOpen(false);
-          pushToast({ tone: "success", title: "پاک‌سازی انجام شد", description: `${formatNumber(orphanFiles.length)} فایل حذف شد.` });
-        }}
+        onConfirm={() => void runCleanup()}
       />
     </>
   );

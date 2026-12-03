@@ -3,7 +3,50 @@
 Base path: `/api/v1`. Conventions, envelope, and error codes are defined in
 [API conventions](./README.md).
 
-## 1. Setup status
+## 1. Public runtime discovery
+
+`GET /api/v1/setup/public-config` — unauthenticated, safe before setup completes.
+
+Returns the stable public installation identity and capability metadata that the
+admin panel and Android client use to resolve the API. It never includes tokens,
+credentials, storage details, account ids, private keys, or secrets.
+
+```json
+{
+  "success": true,
+  "data": {
+    "schemaVersion": 1,
+    "installationId": "kin_7QpV4mS1rXa9ZtB2",
+    "apiVersion": "v1",
+    "apiBaseUrl": "https://cloud.example.test",
+    "environment": "production",
+    "setup": { "completed": false },
+    "capabilities": {
+      "messaging": true,
+      "files": true,
+      "backups": true,
+      "audit": true,
+      "adminContentAccess": true,
+      "e2ee": true,
+      "directUpload": false,
+      "scheduledJobs": false
+    },
+    "auth": { "login": true, "refreshCookie": true, "reauth": true, "deviceHeader": true }
+  }
+}
+```
+
+- `installationId` matches `^kin_[A-Za-z0-9_-]{16,}$`, is generated lazily once, and
+  is preserved across updates and redeploys. It is independent of the Cloudflare
+  account id.
+- `apiBaseUrl` is the canonical HTTPS origin from `KINOVA_PUBLIC_API_URL`, or `null`
+  when unset or unsafe (non-HTTPS, credentials, query, path, or fragment). The API
+  never echoes an unsafe value.
+- `environment` defaults to `production` and reflects `KINOVA_ENVIRONMENT`.
+- CORS follows `KINOVA_ALLOWED_ORIGINS`; a separate-origin admin deployment must add
+  its origin there.
+
+## 2. Setup status
 
 `GET /api/v1/setup/status` — unauthenticated.
 
@@ -25,7 +68,7 @@ Returns whether an account exists and whether a bootstrap token is usable.
   `KINOVA_BOOTSTRAP_EXPIRES_AT` is not in the past.
 - `bootstrapExpiresAt` echoes the environment value or `null`.
 
-## 2. Bootstrap the first administrator
+## 3. Bootstrap the first administrator
 
 `POST /api/v1/setup/bootstrap` — unauthenticated, one time.
 
@@ -81,7 +124,7 @@ Side effects: creates `users`, `family_members` (role `owner`, status `active`),
 **Limitation:** this session is not bound to a device. Register a device with
 `POST /api/v1/devices/register` before sending messages or uploading attachments.
 
-## 3. Login
+## 4. Login
 
 `POST /api/v1/auth/login` — unauthenticated.
 
@@ -121,6 +164,11 @@ Response `200`:
 
 `member` and `admin` are `null` when the user has no such row.
 
+The response also sets the rotating `kinova_refresh` cookie (`HttpOnly`,
+`Path=/api/v1/auth`, `SameSite=Strict` same-origin / `None; Secure` cross-origin,
+expiring with the refresh token). Browser clients keep only `accessToken` in memory
+and rely on this cookie.
+
 Errors:
 
 - `401 invalid_credentials` — unknown email or wrong password. A `failed` row is written to
@@ -135,15 +183,22 @@ Successful login clears the account failure counter, records a `success` row in
 `login_history`, updates `admin_accounts.last_login_at` when applicable, and appends an
 `auth.login` audit entry.
 
-## 4. Refresh
+## 5. Refresh
 
 `POST /api/v1/auth/refresh` — unauthenticated (the refresh token is the credential).
 
-Request:
+The refresh token may be sent in the JSON body **or** as the `kinova_refresh` cookie:
 
 ```json
 { "refreshToken": "kvr_..." }
 ```
+
+When the token comes from the cookie, the request must include an allowlisted
+`Origin`; otherwise it fails before rotation:
+
+- `403 origin_required` — no `Origin` header with a cookie token.
+- `403 origin_not_allowed` — the `Origin` is neither the API origin nor in
+  `KINOVA_ALLOWED_ORIGINS`.
 
 Response `200`:
 
@@ -162,23 +217,25 @@ Response `200`:
 }
 ```
 
-Rotation replaces both hashes on the same session row; the presented refresh token is no
-longer valid afterwards.
+Rotation replaces both hashes on the same session row and sets a new
+`kinova_refresh` cookie; the presented refresh token is no longer valid afterwards.
 
 Errors: `401 invalid_refresh_token`, `401 session_revoked`, `401 refresh_expired`,
 `401 account_disabled`, `400 validation_error` (min 16, max 200 characters).
 
-## 5. Logout
+## 6. Logout
 
-`POST /api/v1/auth/logout` — Bearer required.
+`POST /api/v1/auth/logout` — bearer token, or the `kinova_refresh` cookie.
 
-Revokes the **current** session with reason `logout`.
+With a bearer token it revokes the **current** session. Without one it revokes the
+session referenced by the refresh cookie, which requires an allowlisted `Origin`
+(`403 origin_required` / `403 origin_not_allowed`). It always clears the cookie.
 
 ```json
 { "success": true, "data": { "revoked": true } }
 ```
 
-## 6. Logout everywhere
+## 7. Logout everywhere
 
 `POST /api/v1/auth/logout-all` — Bearer required.
 
@@ -189,7 +246,7 @@ appends an audit entry with severity `warning`.
 { "success": true, "data": { "revoked": true } }
 ```
 
-## 7. Current identity
+## 8. Current identity
 
 `GET /api/v1/auth/me` — Bearer required.
 
@@ -214,7 +271,7 @@ appends an audit entry with severity `warning`.
 
 `member` and `admin` are `null` if the user holds no such row.
 
-## 8. List sessions
+## 9. List sessions
 
 `GET /api/v1/auth/sessions` — Bearer required.
 
@@ -239,7 +296,7 @@ Returns live sessions (not revoked, refresh not expired), newest activity first.
 }
 ```
 
-## 9. Revoke a session
+## 10. Revoke a session
 
 `DELETE /api/v1/auth/sessions/:id` — Bearer required.
 
@@ -247,7 +304,7 @@ Only the caller's own sessions can be revoked; another user's session id returns
 `404 not_found`. Revokes with reason `revoked_by_user`, appends a `warning` audit entry, and
 returns `{ "revoked": true }`.
 
-## 10. Login history
+## 11. Login history
 
 `GET /api/v1/auth/login-history` — Bearer required.
 
@@ -274,7 +331,7 @@ Query: `page` (default 1), `pageSize` (default 20, maximum 100).
 
 Failed attempts carry `result: "failed"` and `note: "invalid_credentials"`.
 
-## 11. Reauthenticate
+## 12. Reauthenticate
 
 `POST /api/v1/auth/reauth` — Bearer required.
 

@@ -18,39 +18,56 @@ import { useStore } from "../state/store";
 import type { Provider, ProviderKind } from "../state/types";
 
 const capabilities: Record<ProviderKind, string[]> = {
-  googleDrive: ["ذخیره فایل و رسانه", "همگام‌سازی پوشه", "سهمیه مصرفی قابل خواندن", "مناسب راه‌اندازی پیش‌فرض"],
-  r2: ["ذخیره فایل و رسانه", "بدون سهمیه ثابت (مبتنی بر مصرف)", "فقط وقتی صریحاً انتخاب شود", "نیازمند پیکربندی دسترسی"],
-  sftp: ["ذخیره روی سرور اختصاصی", "کنترل کامل مسیر", "بدون سهمیه خودکار", "نیازمند کلید/رمز جداگانه در Backend"],
-  s3: ["ذخیره فایل و رسانه", "سازگار با سرویس‌های S3", "سهمیه وابسته به سرویس", "نیازمند Bucket و کلید دسترسی"],
+  googleDrive: ["ذخیره فایل و رسانه", "همگام‌سازی پوشه", "سهمیه مصرفی قابل خواندن", "نیازمند اعتبارنامه OAuth در Backend"],
+  r2: ["ذخیره فایل و رسانه", "بدون سهمیه ثابت (مبتنی بر مصرف)", "نیازمند اتصال Bucket در Backend", "در صورت تنظیم، قابل استفاده"],
+  sftp: ["در این نسخه API پشتیبانی نمی‌شود", "نمی‌توان آن را متصل یا پیش‌فرض کرد"],
+  s3: ["در این نسخه API پشتیبانی نمی‌شود", "نمی‌توان آن را متصل یا پیش‌فرض کرد"],
 };
 
 const statusTone = (provider: Provider) =>
-  provider.status === "connected" ? "ok" : provider.status === "error" ? "bad" : "muted";
+  provider.status === "connected"
+    ? "ok"
+    : provider.status === "error"
+      ? "bad"
+      : provider.status === "unsupported"
+        ? "warn"
+        : "muted";
 
 export function ProvidersPage() {
-  const { state, setDefaultProvider, setProviderStatus, pushToast } = useStore();
+  const {
+    state,
+    setDefaultProvider,
+    testProvider,
+    connectProvider,
+    disconnectProvider,
+    pushToast,
+  } = useStore();
   const [pendingDefault, setPendingDefault] = useState<Provider | null>(null);
   const [pendingDisconnect, setPendingDisconnect] = useState<Provider | null>(null);
   const [details, setDetails] = useState<Provider | null>(null);
-  const [testingId, setTestingId] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
 
   const fileStats = (providerId: string) => {
     const files = state.files.filter((file) => file.providerId === providerId);
     return { count: files.length, bytes: files.reduce((sum, file) => sum + file.bytes, 0) };
   };
 
-  const testConnection = (provider: Provider) => {
-    setTestingId(provider.id);
-    window.setTimeout(() => {
-      setTestingId(null);
-      if (provider.kind === "sftp") {
-        setProviderStatus(provider.id, "error", "اتصال SFTP برقرار نشد: کلید میزبان تأیید نشده است.");
-        pushToast({ tone: "error", title: "تست اتصال ناموفق", description: "خطای اتصال SFTP ثبت شد." });
-      } else {
-        setProviderStatus(provider.id, "connected", null);
-        pushToast({ tone: "success", title: "اتصال موفق", description: `${provider.name} در دسترس است.` });
-      }
-    }, 900);
+  const runTest = async (provider: Provider) => {
+    if (busyId) return;
+    setBusyId(provider.id);
+    const result = await testProvider(provider.id);
+    setBusyId(null);
+    if (result.ok) pushToast({ tone: "success", title: "اتصال موفق", description: `${provider.name} در دسترس است.` });
+    else pushToast({ tone: "error", title: "تست اتصال ناموفق", description: result.message });
+  };
+
+  const runConnect = async (provider: Provider) => {
+    if (busyId) return;
+    setBusyId(provider.id);
+    const result = await connectProvider(provider.id);
+    setBusyId(null);
+    if (result.ok) pushToast({ tone: "success", title: "اتصال برقرار شد", description: provider.name });
+    else pushToast({ tone: "error", title: "اتصال ناموفق", description: result.message });
   };
 
   return (
@@ -67,7 +84,7 @@ export function ProvidersPage() {
         actions={
           <a className="btn btn-ghost btn-md" href={routeHref("/files")}>
             <Icon name="files" size={16} />
-            <span>مهاجرت فایل‌ها</span>
+            <span>مشاهده فایل‌ها</span>
           </a>
         }
       />
@@ -83,7 +100,8 @@ export function ProvidersPage() {
           const percent = provider.quota
             ? Math.round((provider.quota.usedBytes / provider.quota.totalBytes) * 100)
             : null;
-          const testing = testingId === provider.id;
+          const testing = busyId === provider.id;
+          const unsupported = provider.status === "unsupported";
           return (
             <Card
               key={provider.id}
@@ -129,11 +147,17 @@ export function ProvidersPage() {
                 <p className="muted small">{provider.note}</p>
 
                 <div className="actions" style={{ justifyContent: "flex-start", marginTop: 4 }}>
-                  <Button size="sm" variant="secondary" icon="refresh" disabled={testing} onClick={() => testConnection(provider)}>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon="refresh"
+                    disabled={testing || unsupported}
+                    onClick={() => void runTest(provider)}
+                  >
                     {testing ? "در حال تست…" : "تست اتصال"}
                   </Button>
                   {provider.status === "connected" ? (
-                    <Button size="sm" variant="ghost" icon="x" onClick={() => setPendingDisconnect(provider)}>
+                    <Button size="sm" variant="ghost" icon="x" disabled={busyId !== null} onClick={() => setPendingDisconnect(provider)}>
                       قطع اتصال
                     </Button>
                   ) : (
@@ -141,16 +165,20 @@ export function ProvidersPage() {
                       size="sm"
                       variant="primary"
                       icon="check"
-                      onClick={() => {
-                        setProviderStatus(provider.id, "connected", null);
-                        pushToast({ tone: "success", title: "اتصال برقرار شد", description: provider.name });
-                      }}
+                      disabled={testing || unsupported}
+                      onClick={() => void runConnect(provider)}
                     >
-                      اتصال
+                      {testing ? "در حال اتصال…" : "اتصال"}
                     </Button>
                   )}
                   {!provider.isDefault ? (
-                    <Button size="sm" variant="subtle" icon="checkCircle" disabled={provider.status !== "connected"} onClick={() => setPendingDefault(provider)}>
+                    <Button
+                      size="sm"
+                      variant="subtle"
+                      icon="checkCircle"
+                      disabled={provider.status !== "connected" || busyId !== null}
+                      onClick={() => setPendingDefault(provider)}
+                    >
                       پیش‌فرض
                     </Button>
                   ) : null}
@@ -197,11 +225,16 @@ export function ProvidersPage() {
         ]}
         onClose={() => setPendingDefault(null)}
         onConfirm={() => {
-          if (pendingDefault) {
-            setDefaultProvider(pendingDefault.id);
-            pushToast({ tone: "success", title: "ارائه‌دهنده پیش‌فرض تغییر کرد", description: pendingDefault.name });
-          }
+          const target = pendingDefault;
           setPendingDefault(null);
+          if (!target) return;
+          void setDefaultProvider(target.id).then((result) => {
+            if (result.ok) {
+              pushToast({ tone: "success", title: "ارائه‌دهنده پیش‌فرض تغییر کرد", description: target.name });
+            } else {
+              pushToast({ tone: "error", title: "تغییر پیش‌فرض ناموفق", description: result.message });
+            }
+          });
         }}
       />
 
@@ -216,11 +249,13 @@ export function ProvidersPage() {
         ]}
         onClose={() => setPendingDisconnect(null)}
         onConfirm={() => {
-          if (pendingDisconnect) {
-            setProviderStatus(pendingDisconnect.id, "disconnected", null);
-            pushToast({ tone: "warning", title: "اتصال قطع شد", description: pendingDisconnect.name });
-          }
+          const target = pendingDisconnect;
           setPendingDisconnect(null);
+          if (!target) return;
+          void disconnectProvider(target.id).then((result) => {
+            if (result.ok) pushToast({ tone: "warning", title: "اتصال قطع شد", description: target.name });
+            else pushToast({ tone: "error", title: "قطع اتصال ناموفق", description: result.message });
+          });
         }}
       />
     </>

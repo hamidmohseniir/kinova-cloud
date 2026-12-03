@@ -43,7 +43,6 @@ export interface Device {
   lastActive: string;
   status: DeviceStatus;
   sessions: number;
-  trusted: boolean;
 }
 
 export type InviteMode = "qr" | "code" | "link";
@@ -52,6 +51,7 @@ export type InviteStatus = "active" | "expired" | "exhausted" | "cancelled";
 export interface Invite {
   id: string;
   token: string;
+  code?: string;
   mode: InviteMode;
   createdAt: string;
   expiresAt: string;
@@ -91,7 +91,7 @@ export interface Message {
 }
 
 export type FileKind = "image" | "video" | "audio" | "document" | "archive";
-export type FileStatus = "stored" | "archived" | "orphan" | "cleanup";
+export type FileStatus = "pending" | "stored" | "archived" | "orphan" | "deleted";
 
 export interface MediaFile {
   id: string;
@@ -107,7 +107,7 @@ export interface MediaFile {
 }
 
 export type ProviderKind = "googleDrive" | "r2" | "sftp" | "s3";
-export type ProviderStatus = "connected" | "disconnected" | "error";
+export type ProviderStatus = "connected" | "disconnected" | "error" | "unsupported";
 
 export interface Provider {
   id: string;
@@ -158,7 +158,7 @@ export interface HealthService {
   name: string;
   status: HealthStatus;
   latencyMs: number | null;
-  uptimePercent: number;
+  uptimePercent: number | null;
   lastCheck: string;
   detail: string;
 }

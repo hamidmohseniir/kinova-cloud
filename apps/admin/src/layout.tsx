@@ -23,6 +23,21 @@ export function Sidebar({
 }) {
   const { state } = useStore();
   const defaultProvider = state.providers.find((entry) => entry.isDefault);
+  const healthTone = state.health.some((service) => service.status === "down")
+    ? "bad"
+    : state.health.some((service) => service.status === "degraded")
+      ? "warn"
+      : state.health.length > 0
+        ? "ok"
+        : "warn";
+  const healthLabel =
+    state.health.length === 0
+      ? "بدون داده سلامت"
+      : healthTone === "ok"
+        ? "سامانه فعال"
+        : healthTone === "warn"
+          ? "نیازمند بررسی"
+          : "سامانه با اختلال";
   return (
     <>
       {mobileOpen ? <div className="sidebar-backdrop" onClick={onCloseMobile} role="presentation" /> : null}
@@ -74,9 +89,9 @@ export function Sidebar({
 
         <div className="sidebar-footer">
           <div className="sidebar-status">
-            <span className="status-line">
-              <span className="dot dot-ok" />
-              <span className="nav-label">سامانه فعال</span>
+            <span className={`status-line health-${healthTone}`}>
+              <span className="dot" />
+              <span className="nav-label">{healthLabel}</span>
             </span>
             <span className="status-line muted">
               <Icon name="cloud" size={15} />
@@ -125,9 +140,10 @@ export function Header({
   onToggleTheme: () => void;
   onOpenSidebar: () => void;
 }) {
-  const { state, pushToast } = useStore();
+  const { state, signOut } = useStore();
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [signingOut, setSigningOut] = useState(false);
   const notifRef = useRef<HTMLDivElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
   useOutsideClose(notifOpen || profileOpen, [notifRef, profileRef], () => {
@@ -278,17 +294,15 @@ export function Header({
                 type="button"
                 className="popover-item"
                 role="menuitem"
+                disabled={signingOut}
                 onClick={() => {
                   setProfileOpen(false);
-                  pushToast({
-                    tone: "info",
-                    title: "خروج شبیه‌سازی شد",
-                    description: "در نسخه فعلی احراز هویت واقعی وجود ندارد.",
-                  });
+                  setSigningOut(true);
+                  void signOut().finally(() => setSigningOut(false));
                 }}
               >
                 <Icon name="logout" size={16} />
-                خروج از حساب
+                {signingOut ? "در حال خروج…" : "خروج از حساب"}
               </button>
             </div>
           ) : null}
